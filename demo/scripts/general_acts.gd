@@ -36,7 +36,7 @@ class MoveAct extends Act:
 
 
 	func _setup():
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 	func _can_perform():
 		return !is_zero_approx(direction)
 	func _enter():
@@ -62,7 +62,7 @@ class JumpAct extends Act:
 
 
 	func _setup():
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 	func _can_perform():
 
 		# fail if owner missing
@@ -193,7 +193,7 @@ class ShootAct extends Act:
 	
 	# Override Methods
 	func _setup():
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 	func _can_perform() -> bool:
 
 		# fail if no projectile scene assigned
@@ -368,7 +368,7 @@ class DamageAct extends AnimAct:
 	# Override Methods
 	func _setup():
 		_can_reperform = true
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 		flash_node = _owner if flash_node == null else flash_node
 	func _can_perform() -> bool:
 
@@ -440,7 +440,7 @@ class GotoAct extends Act:
 
 	# Override Methods
 	func _setup():
-		body = get_owner() if body == null else body
+		body = get_theater().get_parent() if body == null else body
 		_tick_flags = TickFlags.PHYSICS_TICK
 	func _can_perform() -> bool:
 
@@ -532,7 +532,7 @@ class WaitAct extends Act:
 
 	# Override Methods
 	func _setup():
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 	func _can_perform() -> bool:
 
 		# fail if no owner found
@@ -572,7 +572,7 @@ class LevitateAct extends Act:
 
 	# Override Methods
 	func _setup():
-		_owner = get_owner()
+		_owner = get_theater().get_parent()
 		_tick_flags = TickFlags.PHYSICS_TICK
 	func _can_perform() -> bool:
 

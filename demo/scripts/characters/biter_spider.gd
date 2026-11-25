@@ -100,9 +100,9 @@ func _process(_delta: float) -> void:
 
 	
 	# Play Animations
-	if(attack_act.is_active() || damage_act.is_active()):  # Attack or Damaged
+	if(attack_act.is_ongoing() || damage_act.is_ongoing()):  # Attack or Damaged
 		pass
-	elif(patrol_act.is_active() || chase_act.is_active()):  # Walking
+	elif(patrol_act.is_ongoing() || chase_act.is_ongoing()):  # Walking
 		animation_player.play(walk_anim)
 	elif(!is_on_floor()):  # Falling
 		animation_player.play(falling_anim)
@@ -151,7 +151,7 @@ func _ready() -> void:
 		# Do nothing if falling or in air
 		if(!is_on_floor()):
 			wait_act.duration = reaction_delay
-			return [wait_act]
+			return [[wait_act]]
 
 
 		# Goto player & attack if on same platform
@@ -161,20 +161,20 @@ func _ready() -> void:
 		if(is_player_valid && self_platform == player_platform):
 			chase_act.bounds = get_chase_bounds()
 			chase_act.use_bounds = true
-			return Act.seq([
+			return [
 				[chase_act] if !in_attack_range(_player) else [],
 				[attack_delay_act],
 				[attack_act]
-			])
+			]
 		
 
 		# Patrol on random points if player not on same platform
 		patrol_act.target_location = random_point_on_platform()
 		wait_act.duration = randf_range(wait_duration_min, wait_duration_max)
-		return Act.seq([
+		return [
 			[patrol_act],
 			[wait_act]
-		])
+		]
 	live_act.init("Live Act", theater)
 
 
@@ -222,7 +222,7 @@ func _ready() -> void:
 	damage_act.health_system = _health_system
 	damage_act.animation_player = animation_player
 	damage_act.animation_name = damaged_anim
-	damage_act.add_to_block([live_act])
+	damage_act.block = func (_act:Act): return { live_act: Act.BlockType.PERSISTENT }
 	damage_act.init("Damage Act", theater)
 func _exit_tree():
 

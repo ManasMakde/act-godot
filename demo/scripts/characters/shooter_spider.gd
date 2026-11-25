@@ -90,11 +90,11 @@ func _process(_delta: float) -> void:
 
 	
 	# Play Animations
-	if(damage_act.is_active() && damage_act.to_animate):  # Damaged
+	if(damage_act.is_ongoing() && damage_act.to_animate):  # Damaged
 		pass
-	elif(goto_act.is_active()):  # Walking
+	elif(goto_act.is_ongoing()):  # Walking
 		animation_player.play(walk_anim)
-	elif(climb_act.is_active() || levitate_act.is_active()):  # Hanging
+	elif(climb_act.is_ongoing() || levitate_act.is_ongoing()):  # Hanging
 		animation_player.play(hanging_anim)
 	elif(!is_on_floor()):  # Falling
 		animation_player.play(falling_anim)
@@ -115,7 +115,7 @@ func _ready() -> void:
 		# Wait while still falling before starting a new cycle
 		if(!is_on_floor()):
 			wait_act.duration = reaction_delay
-			return [wait_act]
+			return [[wait_act]]
 
 
 		# Levitate only as long as the burst shoot needs to fire
@@ -131,12 +131,12 @@ func _ready() -> void:
 		wait_act.duration = patrol_delay
 
 
-		return Act.seq([
+		return [
 			[goto_act],
 			[shoot_line_act] if !player_stuck else [wait_act],
 			[climb_act] if !player_stuck else [],
 			[levitate_act, shoot_act] if !player_stuck else [],
-		])
+		]
 	live_act.init("Live Act", theater)
 
 
@@ -229,7 +229,7 @@ func _ready() -> void:
 	damage_act.on_pre_enter.connect(func (_act):
 		damage_act.to_animate = is_on_floor() # Do not animate damage when in air
 	)
-	damage_act.add_to_block([live_act])
+	damage_act.block = func(act:Act): return { live_act : Act.BlockType.PERSISTENT }
 	damage_act.init("Damage Act", theater)
 func _exit_tree():
 

@@ -1,5 +1,7 @@
 # v0.4.0-alpha
 # 
+# MIT License
+#
 # Copyright (c) 2025-present Manas Ravindra Makde
 # 
 # Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -32,12 +34,16 @@ enum TickFlags {
 }
 enum Status {
 	NONE,
+	INITIALIZING,
 	PROLOGUING,
 	ENTERING,
 	TICKING,
-	EXITING
+	EXITING,
+	CONCLUDING,
+	DEINITIALIZING
 }
 enum Outcome {
+	NONE,
 	INTERRUPTED,
 	FAILURE,
 	PENDING,
@@ -48,7 +54,6 @@ enum BlockType {
 	INTERRUPT,
 	PERSISTENT
 }
-
 
 
 # Public
@@ -74,276 +79,137 @@ signal on_post_cleanup(act: Act)
 signal on_enable_changed(act: Act, new_is_enabled: bool)
 signal on_block_changed(act: Act, blocking_act: Act, block_type: BlockType, did_block: bool)
 
-var prologue := func(_act: Act) -> Array[Act]: return []
-var perform_conditions: Array[Callable] = []
+var condition: Callable = Callable()  # func(act: Act) -> bool
+var prologue: Callable = Callable()  # func(act: Act) -> Array[Array[Act]]
+var block: Callable = Callable()  # func(act: Act) -> Dictionary[Act, BlockType]
 var is_verbose := false
 
-func init(new_name: String = "", new_theater: Theater = null, is_initially_enabled: bool = true):
-
-	# Return if trying to reinitialize
-	if(_has_initialized):
-		_write_log("Failed init(), Already initialized!")
-		return
-
-
-	# Return if already initialized
-	if(_is_initializing):
-		_write_log("Failed init(), Already initializing or deinitializing!")
-		return
-
-
-	# Mark as initialization started
-	_is_initializing = true
-
-
-	# Assign new name
-	if(new_name != ""):
-		_name = new_name
-
-
-	# Assign new owning theater
-	if(new_theater != null):
-		_theater = new_theater
-		_theater._add_act(self)
-
-
-	# Disable Initially
-	if(!is_initially_enabled):
-		_block_self(self, BlockType.PERSISTENT)
-
-
-	# Broadcast pre setup
-	on_pre_setup.emit(self)
-
-
-	# Core setup
-	_setup()
-
-
-	# Mark as initialization completed
-	_is_initializing = false  # Intentionally before post setup broadcast DO NOT CHANGE
-	_has_initialized = true
-
-
-	# Broadcast post setup
-	on_post_setup.emit(self)
+func init(new_name: String = "", new_theater: Theater = null):
+	_init_name = new_name
+	_init_theater = new_theater
+	_redirect(Status.INITIALIZING)
 func deinit():
-
-	# Return if trying to redeinitialize
-	if(!_has_initialized):
-		_write_log("Failed deinit(), Already deinitialized!")
-		return
-
-
-	# Return if not initialized
-	if(_is_initializing):
-		_write_log("Failed deinit(), Already initializing or deinitializing!")
-		return
-
-
-	# Mark as deinitialization started
-	_is_initializing = true
-
-
-	# Make sure act is not ongoing
 	abort()
-
-
-	# Broadcast pre cleanup
-	on_pre_cleanup.emit(self)
-
-
-	# Core cleanup
-	_cleanup()
-
-
-	# Unassign owning theater
-	if(_theater != null):
-		_theater._remove_act(self)
-		_theater = null
-
-
-	# Reset performed on ticks
-	_perform_count = 0
-	_performed_on_tick = -1
-	_performed_on_physics_tick = -1
-
-
-	# Mark as deinitialization completed
-	_is_initializing = false
-	_has_initialized = false
-
-
-	# Broadcast post cleanup
-	on_post_cleanup.emit(self)
+	_redirect(Status.DEINITIALIZING)
 func perform() -> bool:
-
 	return _perform_impl()
+func retry():
+	if(is_performing()):
+		_finish(Outcome.RETRY)
+	else:
+		perform()
+func abort():
+	_finish(Outcome.INTERRUPTED)
 func perform_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
-	
-	# Warn if null theater provided
+
+	# Warn if null theater
 	if(_theater == null):
 		_write_log("Cannot perform deferred, Assign a theater first!")
 		return
 
-	_theater._stage_deferred(self, tick_flag)
-func retry():
+	_theater._perform_deferred(self, tick_flag)
+func retry_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 
-	if(is_ongoing()):
-		_redirect(Status.EXITING, Outcome.RETRY)
-	else:
-		perform()
-func abort():
-
-	_redirect(Status.EXITING, Outcome.INTERRUPTED)
-
-
-	# Clear deferred
-	if(_theater != null):
-		_theater._unstage_deferred(self)
+	# Warn if null theater
+	if(_theater == null):
+		_write_log("Cannot retry deferred, Assign a theater first!")
 		return
-func add_to_block(acts: Array[Act], block_type: BlockType = BlockType.PERSISTENT):
-	for b_act in acts:
-		
-		# Skip if self (reserved for enable/disable) or null
-		if(b_act == self || b_act == null):
-			_write_log("Trying to block self or another invalid act!")
-			continue
 
+	_theater._retry_deferred(self, tick_flag)
+func abort_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 
-		# Add to block list
-		_acts_to_block[b_act] = block_type
+	# Warn if null theater
+	if(_theater == null):
+		_write_log("Cannot abort deferred, Assign a theater first!")
+		return
 
+	_theater._abort_deferred(self, tick_flag)
+func cancel_perform_deferred():
 
-		# Block if ongoing
-		if(is_ongoing()):
-			b_act._block_self(self, block_type)
-func remove_from_block(acts: Array[Act]):
-	for b_act in acts:
+	# Warn if null theater provided
+	if(_theater == null):
+		_write_log("Cannot cancel perform deferred, Assign a theater first!")
+		return
 
-		# Skip if self (reserved for enable/disable) or null
-		if(b_act == self || b_act == null):
-			_write_log("Trying to unblock self or another invalid act!")
-			continue
+	_theater._cancel_perform_deferred(self)
+func cancel_retry_deferred():
 
+	# Warn if null theater provided
+	if(_theater == null):
+		_write_log("Cannot cancel retry deferred, Assign a theater first!")
+		return
 
-		# Unblock if ongoing
-		b_act._unblock_self(self)
+	_theater._cancel_retry_deferred(self)
+func cancel_abort_deferred():
 
+	# Warn if null theater provided
+	if(_theater == null):
+		_write_log("Cannot cancel abort deferred, Assign a theater first!")
+		return
 
-		# Remove from block list
-		_acts_to_block.erase(b_act)
-func set_enabled(new_enabled: bool):
+	_theater._cancel_abort_deferred(self)
+func set_enabled(new_is_enabled: bool):
 
-	# Return if trying to reassign same value
-	if(new_enabled == is_enabled()):
+	# Return if trying to reassign
+	if(new_is_enabled == _is_enabled):
 		return
 
 
-	# Block unblock self
-	if(!new_enabled):
-		_block_self(self, BlockType.PERSISTENT)
-	else:
-		_unblock_self(self)
+	# Assign new value
+	_is_enabled = new_is_enabled
+
+
+	# Interrupt act if ongoing
+	if(!new_is_enabled):
+		_finish(Outcome.INTERRUPTED)
 
 
 	# Broadcast enabled disabled
-	on_enable_changed.emit(self, is_enabled())
-func did_perform_in_tick(tick_flag: TickFlags = TickFlags.PHYSICS_TICK) -> bool:
-
-	# Return false if no flag provided
-	if(tick_flag == TickFlags.NONE):
-		return false
-
-
-	# Check based on tick types
-	var has_performed := false
-	if((tick_flag & TickFlags.TICK) != 0):
-		has_performed = has_performed || _performed_on_tick == Engine.get_process_frames()
-	if((tick_flag & TickFlags.PHYSICS_TICK) != 0):
-		has_performed = has_performed || _performed_on_physics_tick == Engine.get_physics_frames()
-
-	return has_performed
-func has_initialized() -> bool:
-	return _has_initialized
-func is_initializing() -> bool:
-	return _is_initializing
+	on_enable_changed.emit(self, _is_enabled)
+func is_performing() -> bool:
+	return _status != Status.INITIALIZING && _status != Status.DEINITIALIZING && _status != Status.NONE
+func is_ongoing() -> bool:
+	return _status != Status.INITIALIZING && _status != Status.DEINITIALIZING && _status != Status.NONE && _status != Status.PROLOGUING
 func is_retrying() -> bool:
 	return _is_retrying
-func is_ongoing() -> bool:
-	return _status != Status.NONE
-func is_active() -> bool:
-	return _status != Status.NONE && _status != Status.PROLOGUING
 func is_enabled() -> bool:
-	return !_blocked_by_acts.has(self)
+	return _is_enabled
 func is_blocked() -> bool:
-
-	# Incase act is disabled
-	if(_blocked_by_acts.size() == 1 && _blocked_by_acts.has(self)):
-		return false
-
 	return !_blocked_by_acts.is_empty()
-func can_tick(type: TickFlags) -> bool:
+func is_blocked_by(by_act: Act) -> bool:
+	return _blocked_by_acts.has(by_act)
+func has_initialized() -> bool:
+	return _has_initialized
+func can_tick(type: int = TickFlags.TICK | TickFlags.PHYSICS_TICK) -> bool:
 	return (_tick_flags & type) != 0
-func get_theater() -> Theater:
-	return _theater
-func get_owner() -> Node:
-
-	# Return null if theater not assigned
-	if(_theater == null):
-		return null
-
-	return _theater.get_parent()
-func get_blocked_by_acts() -> Dictionary[Act, bool]:
-	return _blocked_by_acts.duplicate()
-func get_acts_to_block() -> Dictionary[Act, BlockType]:
-	return _acts_to_block.duplicate()
+func get_name() -> String:
+	return _name
 func get_status() -> Status:
 	return _status
+func get_prev_status() -> Status:
+	return _prev_status
 func get_outcome() -> Outcome:
 	return _outcome
+func get_tick_flags() -> TickFlags:
+	return _tick_flags
+func get_blocked_by_acts() -> Dictionary[Act, bool]:
+	return _blocked_by_acts
+func get_acts_to_block():
+	return _acts_to_block
 func get_perform_count() -> int:
 	return _perform_count
 func get_tick_count() -> int:
 	return _tick_count
 func get_physics_tick_count() -> int:
 	return _physics_tick_count
-func get_delta() -> float: 
-	return _theater.get_process_delta_time() if _theater != null else 0.0
-func get_physics_delta() -> float: 
-	return _theater.get_physics_process_delta_time() if _theater != null else 0.0
-func get_name() -> String:
-	return _name
-static func seq(p_arrays) -> Array:
-
-	# Return if null
-	if(p_arrays == null):
-		return [null]
-
-
-	# Return if any null
-	for p_array in p_arrays:
-		if(p_array == null || p_array.has(null)):
-			return [null]
-
-
-	# Remove empty lists before chaining
-	p_arrays = p_arrays.filter(func(p_arr): return p_arr.size() != 0)
-
-
-	# Return if empty list
-	var p_length:int = p_arrays.size()
-	if(p_length == 0):
-		return []
-
-
-	# Chain all prologues
-	for i in range(p_length - 1, 0, -1):
-		_link_prologue_arrays(p_arrays[i], p_arrays[i - 1])
-
-
-	return p_arrays[p_length - 1]  # Return last acts
-
+func get_lifetime_perform_count() -> int:
+	return _lifetime_perform_count
+func get_lifetime_tick_count() -> int:
+	return _lifetime_tick_count
+func get_lifetime_physics_tick_count() -> int:
+	return _lifetime_physics_tick_count
+func get_theater() -> Theater:
+	return _theater
 
 
 # Protected
@@ -366,12 +232,12 @@ func _exit():
 func _cleanup():
 	pass
 func _finish(new_outcome: Outcome = Outcome.SUCCESS):
-	_redirect(Status.EXITING, new_outcome)
+	_redirect(Status.CONCLUDING if _status == Status.PROLOGUING else Status.EXITING, new_outcome)
 func _block_self(by_act: Act, block_type: BlockType):
 
 	# Return incase null act
 	if(by_act == null):
-		_write_log("Failed to block, null act provided!")
+		_write_log("Cannot block, null act provided!")
 		return
 
 
@@ -380,34 +246,22 @@ func _block_self(by_act: Act, block_type: BlockType):
 		return
 
 
-	# Return if both acts are in the same prologue chain
-	if(self != by_act && (!_epilogue_acts.is_empty() || !by_act._epilogue_acts.is_empty())):
-		_result_top_epilogues.clear()
-		_visited_top_epilogues.clear()
-		by_act._result_top_epilogues.clear()
-		by_act._visited_top_epilogues.clear()
-		if(_does_overlap(_get_top_epilogues(self, _result_top_epilogues, _visited_top_epilogues), _get_top_epilogues(by_act, by_act._result_top_epilogues, by_act._visited_top_epilogues))):
-			_write_log("Failed to block, Both " + _name + " and " + by_act._name + " are in the same prologue chain!")
-			return
-
-
-	# Finish interrupted incase ongoing
-	_redirect(Status.EXITING, Outcome.INTERRUPTED)
-
-
 	# Add to blocked by list if persistent
 	if(block_type == BlockType.PERSISTENT):
 		_blocked_by_acts[by_act] = true
 
 
+	# Finish interrupted incase performing
+	_finish(Outcome.INTERRUPTED)
+
+
 	# Broadcast blocked
-	if(by_act != self):
-		on_block_changed.emit(self, by_act, block_type, true)
+	on_block_changed.emit(self, by_act, block_type, true)
 func _unblock_self(by_act: Act):
 
 	# Return incase null act
 	if(by_act == null):
-		_write_log("Failed to unblock, null act provided!")
+		_write_log("Cannot unblock, null act provided!")
 		return
 
 
@@ -421,204 +275,304 @@ func _unblock_self(by_act: Act):
 
 
 	# Broadcast unblocked
-	if(by_act != self):
-		on_block_changed.emit(self, by_act, BlockType.PERSISTENT, false)
+	on_block_changed.emit(self, by_act, BlockType.PERSISTENT, false)
 func _block_others():
 
+	# Return if no block assigned
+	if(block == null or block.is_null()):
+		return
+
+
+	# Get acts to block
+	_acts_to_block = block.call(self)
+	if(_acts_to_block == null):
+		return
+
+
+	# Iterate and block others
+	var curr_lifetime_perform_count := _lifetime_perform_count
 	for act in _acts_to_block:
+		if(act == self):
+			continue
+
 		act._block_self(self, _acts_to_block[act])
+		if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 func _unblock_others():
 
+	# Return if nothing to unblock
+	if(_acts_to_block == null):
+		return
+
+
+	# Iterate and unblock others
 	for act in _acts_to_block:
-		if(_acts_to_block[act] == BlockType.PERSISTENT):
-			act._unblock_self(self)
-func _write_log(message: String, override_name: String = ""):
+		if(act == self):
+			continue
+
+		act._unblock_self(self)
+
+
+	# Reset acts to block
+	_acts_to_block = null
+func _write_log(message: String):
 
 	if(!is_verbose):
 		return
 
-	push_warning("[" + (override_name if override_name != "" else _name) + "] " + message)
-
+	Theater._write_log("[" + _name + "] " + message)
 
 
 # Private
+class ActGroup:
+	var owner_act: Act = null
+	var acts: Array = []
+	var next: ActGroup = null
+	var prev: ActGroup = null
+	var _itr := 0
+	var _completed := 0
+
+	static func have_all_performed(group: ActGroup) -> bool:
+		return group.acts.size() <= group._itr && group.acts.size() <= group._completed
+
 var _theater: Theater = null
 var _status := Status.NONE
 var _prev_status := Status.NONE
-var _outcome := Outcome.PENDING
-var _acts_to_block: Dictionary[Act, BlockType] = {}
+var _outcome := Outcome.NONE
+
+var _acts_to_block = null  # Null or Dictionary of Act to BlockType
 var _blocked_by_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
 
-var _epilogue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _pending_epilogue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _continue_epilogue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
+var _owner_of_group: ActGroup = null
+var _belongs_to_groups: Dictionary[ActGroup, bool] = {}  # Value is did perform
+var _prologue_groups: Array[ActGroup] = []
+var _epilogue_groups: Dictionary[ActGroup, Outcome] = {}
 
-var _prologue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _pending_prologue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _completed_prologue_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-
-var _result_top_epilogues: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _visited_top_epilogues: Dictionary[Act, bool] = {}  # (Treat as HashSet)
+var _init_name := ""
+var _init_theater: Theater = null
 
 var _has_initialized := false
-var _is_initializing := false
+var _is_enabled := true
 var _is_retrying := false
-var _has_precomputed_prologues := false
 
 var _perform_count := 0
 var _tick_count := 0
 var _physics_tick_count := 0
 
-var _tick_req_count := 0
-var _physics_tick_req_count := 0
+var _lifetime_perform_count := 0
+var _lifetime_tick_count := 0
+var _lifetime_physics_tick_count := 0
 
-var _performed_on_tick := -1
-var _performed_on_physics_tick := -1
+static func _get_first_key(collection: Dictionary) -> ActGroup:
 
-static func _link_prologue_arrays(array_b: Array, array_a: Array):
-	
-	for i in range(array_b.size()):
-		var act_b: Act = array_b[i]
-		for j in range(array_a.size()):
-			var act_a: Act = array_a[j]
-			act_b._prologue_acts[act_a] = true
-			act_a._epilogue_acts[act_b] = true
-			act_a._pending_epilogue_acts[act_b] = true
-static func _get_top_epilogues(of_act: Act, result: Dictionary[Act, bool], visited: Dictionary[Act, bool]) -> Dictionary[Act, bool]:
-	
-	# Skip if already visited
-	if(visited.has(of_act)):
-		return result
+	for key in collection:
+		return key
+
+	return null
+static func _build_act_group_chain(of_act: Act) -> bool:
+
+	# Return if no prologues
+	if(of_act.prologue == null || of_act.prologue.is_null()):
+		return true
 
 
-	# Mark as visited
-	visited[of_act] = true
+	# Return if null prologue
+	var prologue_seq = of_act.prologue.call(of_act)
+	if(prologue_seq == null):
+		of_act._write_log("Cannot build prologue group chain, prologue returned null!")
+		return false
 
 
-	# Add if top epilogue
-	if(of_act._epilogue_acts.is_empty()):
-		result[of_act] = true
-		return result
+	# Return if any null in prologue
+	var is_empty := true
+	var last_group_index := -1
+	for i in range(prologue_seq.size() - 1, -1, -1):
+
+		# Return if any null
+		var p_array = prologue_seq[i]
+		if(p_array == null || p_array.has(null)):
+			of_act._write_log("Cannot build prologue group chain, List of index " + str(i) + " contains a null!")
+			return false
 
 
-	# Recurse into each epilogue
-	for e_act in of_act._epilogue_acts:
-		_get_top_epilogues(e_act, result, visited)
+		# Skip if empty list
+		if(p_array.size() != 0):
+			is_empty = false
+			last_group_index = i
 
-	return result
-static func _precompute_prologue_chain(of_act: Act):
 
-	# Fail Incase directly null provided
-	var prologue_acts = of_act.prologue.call(of_act)
-	if(prologue_acts == null):
-		of_act._redirect(Status.EXITING, Outcome.FAILURE)
+	# Return if empty list
+	if(is_empty):
+		return true
+
+
+	# Create self group
+	var self_group := ActGroup.new()
+	self_group.owner_act = of_act
+	of_act._owner_of_group = self_group
+	of_act._belongs_to_groups[self_group] = false
+
+
+	# Create group chain
+	var prev_group := self_group
+	for i in range(prologue_seq.size() - 1, -1, -1):
+
+		# Skip empty lists
+		var p_array = prologue_seq[i]
+		if(p_array.size() == 0):
+			continue
+
+
+		# Create group & link with previous
+		var group := ActGroup.new()
+		group.acts = p_array
+		group.prev = prev_group
+		prev_group.next = group
+
+
+		# Iterate prologues
+		for p_act in p_array:
+
+			# Return if already past prologuing phase
+			if(p_act.is_ongoing() && i != last_group_index):
+				_clear_act_group_chain(self_group)
+				return false
+
+
+			# Add to group if not already added
+			if(!p_act._belongs_to_groups.has(group)):
+				p_act._belongs_to_groups[group] = false
+
+
+		# Save as previous group
+		prev_group = group
+
+
+	return true
+static func _clear_act_group_chain(group: ActGroup):
+
+	# Iterate over all group links
+	while(group != null):
+
+		# Clear group from owner act
+		if(group.owner_act != null):
+			group.owner_act._belongs_to_groups.erase(group)
+
+
+		# Clear group from acts
+		for act in group.acts:
+			act._belongs_to_groups.erase(group)
+
+
+		# Move to next group
+		var next_group := group.next
+		group.next = null
+		group.prev = null
+		group = next_group
+static func _perform_act_group(of_act: Act, group: ActGroup):
+
+	# Return if invalid group
+	if(group == null):
 		return
 
 
-	# Iterate through prologue acts
-	for p_act in prologue_acts:
-		# Skip self
-		if(p_act == of_act):
-			continue
+	# Save life time count
+	var curr_lifetime_perform_count := of_act._lifetime_perform_count
 
 
-		# Fail incase null
-		if(p_act == null):
-			of_act._redirect(Status.EXITING, Outcome.FAILURE)
-			return
-
-
-		# Assign prologue and epilogue
-		of_act._prologue_acts[p_act] = true
-		p_act._epilogue_acts[of_act] = true
-
-
-		# Recurse into prologue
-		_precompute_prologue_chain(p_act)
-
-
-	# Mark as precomputed
-	of_act._has_precomputed_prologues = true
-static func _finish_prologues(of_act: Act, new_outcome: Outcome):
-
-	# Set outcome to iterrupted incase retrying
-	var p_outcome := Outcome.INTERRUPTED if new_outcome == Outcome.RETRY else new_outcome
-
-
-	# Finish all pending prologues
-	while(!of_act._pending_prologue_acts.is_empty()):
-		var p_act := _get_first(of_act._pending_prologue_acts)
-		of_act._pending_prologue_acts.erase(p_act)
-		if(p_act != null):
-			p_act._finish(p_outcome)
-static func _continue_epilogues(of_act: Act, pending_epilogue_acts: Dictionary[Act, bool], new_outcome: Outcome):
-
-	# Continue and clear out epilogues
-	while(!pending_epilogue_acts.is_empty()):
-		var e_act := _get_first(pending_epilogue_acts)
-		pending_epilogue_acts.erase(e_act)
-		e_act._completed_prologue_acts[of_act] = true
-		e_act._completed_prologue(of_act, new_outcome)
-static func _clear_prologue_chain(of_act: Act):
-
-	while(!of_act._prologue_acts.is_empty() || !of_act._completed_prologue_acts.is_empty()):
+	# Perform all acts
+	while(group._itr < group.acts.size()):
 
 		# Get prologue act
-		var p_act: Act
-		if(of_act._prologue_acts.is_empty()):
-			p_act = _get_first(of_act._completed_prologue_acts)
-			of_act._completed_prologue_acts.erase(p_act)
+		var act: Act = group.acts[group._itr]
+		group._itr += 1
+
+
+		# Try entering if already performed
+		var did_fail_perform := false
+		if(!act._belongs_to_groups.has(group) || act._belongs_to_groups[group]):  # Incase duplicate acts in prologue
+			group._completed += 1
+			of_act._continue_prologue(of_act, Outcome.SUCCESS)
+
+		# Skip if already performing
+		elif(act.is_performing()):
+			act._belongs_to_groups[group] = true
+			act._perform_prologues()
+
+		# Perform prologue
 		else:
-			p_act = _get_first(of_act._prologue_acts)
-			of_act._prologue_acts.erase(p_act)
+			act._belongs_to_groups[group] = true
+			did_fail_perform = !act._perform_impl()
 
 
-		# Skip if null
-		if(p_act == null):
-			continue
+		# Guard
+		if(of_act._status != Status.PROLOGUING || curr_lifetime_perform_count != of_act._lifetime_perform_count): return
 
 
-		# Remove self from epilogue
-		p_act._epilogue_acts.erase(of_act)
-		p_act._pending_epilogue_acts.erase(of_act)
+		# Fail main act if prologue failed
+		if(did_fail_perform):
+			of_act._redirect(Status.CONCLUDING, Outcome.FAILURE)
+			return
+static func _finish_act_group(group: ActGroup, outcome: Outcome):
+
+	# Return if invalid group
+	if(group == null):
+		return
 
 
-		# Recurse down, Incase Seq() linked stale acts that were never performed
-		if(p_act._epilogue_acts.is_empty()):
-			_clear_prologue_chain(p_act)
-static func _get_first(data: Dictionary[Act, bool]) -> Act:
+	# Finish all acts in group
+	for act in group.acts:
+		if(act != null):
+			act._finish(outcome)
+static func _continue_act_group(of_act: Act, group: ActGroup, outcome: Outcome):
 
-	if(data.is_empty()):
-		return null
+	# Incase no acts in group
+	if(group.acts.is_empty()):
+		group.owner_act._continue_prologue(of_act, outcome)
+		return
 
-	for act in data:
-		return act
 
-	return null
-static func _does_overlap(a: Dictionary[Act, bool], b: Dictionary[Act, bool]) -> bool:
+	# Continue all acts
+	for act in group.acts:
+		act._continue_prologue(of_act, outcome)
 
-	for k in a:
-		if(b.has(k)):
-			return true
-	
-	return false
+func _set_status(new_status: Status):
+
+	# Return if reassigning same status
+	if(new_status == _status):
+		return
+
+
+	# Store previous status & Assign new
+	_prev_status = _status
+	_status = new_status
+
+
+	# Let theater know act status has changed
+	if(_theater != null):
+		_theater._act_status_change(self)
 func _can_perform_impl(new_is_retrying: bool = false) -> bool:
 
 	# Return if in between initialization
-	if(_is_initializing):
-		_write_log("Cannot perform, act is initializing or deinitializing!")
+	if(_status == Status.INITIALIZING || _status == Status.DEINITIALIZING):
+		_write_log("Cannot perform, act is in between initializing or deinitializing!")
 		return false
 
 
-	# Return if exiting
-	if(!new_is_retrying && _status == Status.EXITING):
-		_write_log("Cannot perform, act is between exiting!")
+	# Return if exiting or concluding
+	if(!new_is_retrying && (_status == Status.EXITING || _status == Status.CONCLUDING)):
+		_write_log("Cannot perform, act is between exiting or concluding!")
 		return false
 
 
-	# Return if disabled or theater is disabled
-	if(!is_enabled() || (_theater != null && !_theater.is_enabled())):
-		_write_log("Cannot perform, act or theater is disabled!")
+	# Return if disabled
+	if(!_is_enabled):
+		_write_log("Cannot perform, act is disabled!")
+		return false
+
+
+	# Return if theater is disabled
+	if(_theater != null && !_theater.is_enabled()):
+		_write_log("Cannot perform, theater is disabled!")
 		return false
 
 
@@ -628,200 +582,177 @@ func _can_perform_impl(new_is_retrying: bool = false) -> bool:
 		return false
 
 
-	# Return if already ongoing
-	if(!new_is_retrying && !_can_reperform && is_ongoing()):
-		_write_log("Cannot perform, act is ongoing!")
+	# Return if already performing
+	if(!new_is_retrying && !_can_reperform && is_performing()):
+		_write_log("Cannot perform, act is performing!")
 		return false
 
 
 	# Return if any external condition is false
-	for cond in perform_conditions:
-		if(!cond.call(self)):
-			return false
+	if(condition != null && !condition.is_null() && !condition.call(self)):
+		return false
 
 
 	return _can_perform()
 func _perform_impl(new_is_retrying: bool = false) -> bool:
 
 	# Store retrying status
+	var was_retrying := _is_retrying
 	_is_retrying = new_is_retrying
 
 
-	# Broadcast pre perform requested
+	# Broadcast pre & post perform requested
 	on_pre_perform_req.emit(self)
-
-
-	# Check perform condition
 	var will_perform := _can_perform_impl(new_is_retrying)
-
-
-	# Broadcast post perform requested
 	on_post_perform_req.emit(self, will_perform)
 
 
 	# Return if perform condition failed
 	if(!will_perform):
+		_is_retrying = was_retrying
 		return false
 
 
-	# Finish any ongoing perform
-	if(_status != Status.NONE):
-		_finish(Outcome.INTERRUPTED)
+	# Finish if in between performing
+	_finish(Outcome.INTERRUPTED)
 
 
-	# Store during which tick act was performed
+	# Increment perform count & lifetime perform count
 	_perform_count += 1
-	_performed_on_tick = Engine.get_process_frames()
-	_performed_on_physics_tick = Engine.get_physics_frames()
-
-
-	# Clear deferred
-	if(_theater != null):
-		_theater._unstage_deferred(self)
+	_lifetime_perform_count += 1
 
 
 	# Start prologuing
-	_redirect(Status.PROLOGUING)
+	_redirect(Status.PROLOGUING, Outcome.RETRY if new_is_retrying else Outcome.PENDING)
 
 
 	return true
 func _prologue_impl():
-
-	# Broadcast perform start
-	on_perform_start.emit(self)
-	if(_status != Status.PROLOGUING):
-		return  # Guard
-
-
-	# Let theater know this act has started
-	if(_theater != null):
-		_theater._stage_ongoing(self)
-	if(_status != Status.PROLOGUING):
-		return  # Guard
-
-
-	# Precompute prologue chain
-	if(!_has_precomputed_prologues):
-		_precompute_prologue_chain(self)
-	if(_status != Status.PROLOGUING):
-		return  # Guard
-
-
-	# Assign self as pending epilogue
-	for p_act in _prologue_acts:
-		p_act._pending_epilogue_acts[self] = true
-
-
-	# Block
-	_block_others()
-	if(_status != Status.PROLOGUING):
-		return  # Guard
-
-
-	# Skip if no prologues
-	if(_prologue_acts.is_empty()):
-		_redirect(Status.ENTERING)  # Intentional to skip pre prologue signal
-		return
-
-
-	# Broadcast pre prologue
-	on_pre_prologue.emit(self)
-	if(_status != Status.PROLOGUING):
-		return  # Guard
-
-
-	# Perform all prologues
-	while(!_prologue_acts.is_empty()):
-		# Guard
-		if(_status != Status.PROLOGUING):
-			return
-
-
-		# Skip prologue if ongoing
-		var p_act := _get_first(_prologue_acts)
-		if(p_act.is_ongoing()):
-			_prologue_acts.erase(p_act)
-			_pending_prologue_acts[p_act] = true
-			continue
-
-
-		# Skip if already completed
-		if(_completed_prologue_acts.has(p_act)):
-			_prologue_acts.erase(p_act)
-			_completed_prologue(p_act, Outcome.SUCCESS)
-			continue
-
-
-		# Mark prologue as pending
-		_prologue_acts.erase(p_act)
-		_pending_prologue_acts[p_act] = true
-
-
-		# Perform prologue
-		if(!p_act._perform_impl()):
-
-			# Revert pending
-			_pending_prologue_acts.erase(p_act)
-			_prologue_acts[p_act] = true
-
-
-			# Exit with failure if failed to perform prologue
-			_redirect(Status.EXITING, Outcome.FAILURE)
-			return
-func _completed_prologue(p_act: Act, new_outcome: Outcome):
 
 	# Guard
 	if(_status != Status.PROLOGUING):
 		return
 
 
-	# Remove from pending
-	_pending_prologue_acts.erase(p_act)
+	# Broadcast performing started
+	var curr_lifetime_perform_count := _lifetime_perform_count
+	on_perform_start.emit(self)
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
-	# Broadcast prologue completed
-	on_prologue_complete.emit(self, p_act, new_outcome)
+	# Create chain
+	if(!_build_act_group_chain(self)):
+		_redirect(Status.CONCLUDING, Outcome.FAILURE)
+		return
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
+
+
+	# Block all other acts
+	_block_others()
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
+
+
+	# Skip if no prologues
+	if(_belongs_to_groups.size() == 0):
+		_redirect(Status.ENTERING)  # Intentional to skip pre prologue signal
+		return
+
+
+	# Broadcast pre prologue
+	on_pre_prologue.emit(self)
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
+
+
+	# Perform all prologues
+	_perform_prologues()
+func _perform_prologues():
+
+	# Guard
 	if(_status != Status.PROLOGUING):
 		return
 
 
-	# Exit if prologue act did not succeed
-	if(new_outcome != Outcome.SUCCESS):
-		_redirect(Status.EXITING, new_outcome)
+	# Get all prologue groups
+	for key in _belongs_to_groups:
+		var p_group: ActGroup = key.next
+		if(p_group != null):
+			_prologue_groups.append(p_group)
+
+
+	# Perform all prologue groups
+	var curr_lifetime_perform_count := _lifetime_perform_count
+	while(!_prologue_groups.is_empty()):
+
+		# Get prologue group
+		var p_group: ActGroup = _prologue_groups.pop_back()
+
+
+		# Perform all in prologue group
+		_perform_act_group(self, p_group)
+		if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
+
+
+	# Try entering
+	_continue_prologue(self, Outcome.SUCCESS)
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
+func _continue_prologue(p_act: Act, p_outcome: Outcome):
+
+	# Guard
+	if(_status != Status.PROLOGUING):
 		return
 
 
-	# Wait for all prologues to complete
-	if(!_pending_prologue_acts.is_empty() || !_prologue_acts.is_empty()):
+	# Save life time count
+	var curr_lifetime_perform_count := _lifetime_perform_count
+
+
+	# Broadcast prologue completed
+	if(p_act != self):
+		on_prologue_complete.emit(self, p_act, p_outcome)
+		if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
+
+
+	# Conclude if prologue act did not succeed
+	if(p_outcome != Outcome.SUCCESS):
+		_redirect(Status.CONCLUDING, p_outcome)
 		return
+
+
+	# Wait for all prologue groups to complete
+	for key in _belongs_to_groups:
+		var p_group: ActGroup = key.next
+		if(p_group != null && !ActGroup.have_all_performed(p_group)):
+			return
 
 
 	# Broadcast post prologue
 	on_post_prologue.emit(self)
-	if(_status != Status.PROLOGUING):
-		return  # Guard
+	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Redirect to enter
 	_redirect(Status.ENTERING)
 func _enter_impl():
 
-	# Broadcast pre enter
-	on_pre_enter.emit(self)
+	# Guard
 	if(_status != Status.ENTERING):
-		return  # Guard
+		return
+
+
+	# Broadcast pre enter
+	var curr_lifetime_perform_count := _lifetime_perform_count
+	on_pre_enter.emit(self)
+	if(_status != Status.ENTERING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Core enter
 	var new_outcome := _enter()
-	if(_status != Status.ENTERING):
-		return  # Guard
+	if(_status != Status.ENTERING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Broadcast post enter
 	on_post_enter.emit(self)
-	if(_status != Status.ENTERING):
-		return  # Guard
+	if(_status != Status.ENTERING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Redirect to exit
@@ -843,13 +774,6 @@ func _enter_impl():
 
 	# Redirect to ticking
 	_redirect(Status.TICKING)
-func _handle_ticking_impl():
-	if(can_tick(TickFlags.TICK)):
-		_tick_req_count += 1
-		_theater._stage_tick(self)
-	if(can_tick(TickFlags.PHYSICS_TICK)):
-		_physics_tick_req_count += 1
-		_theater._stage_physics_tick(self)
 func _tick_impl():
 
 	# Guard
@@ -859,28 +783,26 @@ func _tick_impl():
 
 	# Increment tick count
 	_tick_count += 1
+	_lifetime_tick_count += 1
 
 
-	# Save tick request count
-	var curr_tick_req_count := _tick_req_count
+	# Save life time count
+	var curr_lifetime_perform_count := _lifetime_perform_count
 
 
 	# Broadcast pre tick
 	on_pre_tick.emit(self)
-	if(_status != Status.TICKING || curr_tick_req_count != _tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Core tick
 	var new_outcome := _tick()
-	if(_status != Status.TICKING || curr_tick_req_count != _tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Broadcast post tick
 	on_post_tick.emit(self)
-	if(_status != Status.TICKING || curr_tick_req_count != _tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Check if exit was requested
@@ -895,28 +817,26 @@ func _physics_tick_impl():
 
 	# Increment physics tick count
 	_physics_tick_count += 1
+	_lifetime_physics_tick_count += 1
 
 
-	# Save physics tick request count
-	var curr_physics_tick_req_count := _physics_tick_req_count
+	# Save life time count
+	var curr_lifetime_perform_count := _lifetime_perform_count
 
 
 	# Broadcast pre physics tick
 	on_pre_physics_tick.emit(self)
-	if(_status != Status.TICKING || curr_physics_tick_req_count != _physics_tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Core tick
 	var new_outcome := _physics_tick()
-	if(_status != Status.TICKING || curr_physics_tick_req_count != _physics_tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Broadcast post physics tick
 	on_post_physics_tick.emit(self)
-	if(_status != Status.TICKING || curr_physics_tick_req_count != _physics_tick_req_count):
-		return  # Guard
+	if(_status != Status.TICKING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
 
 
 	# Check if exit was requested
@@ -924,107 +844,215 @@ func _physics_tick_impl():
 		_redirect(Status.EXITING, new_outcome)
 func _exit_impl():
 
-	# Only exit if coming from enter or tick
-	if(_prev_status == Status.ENTERING || _prev_status == Status.TICKING):
-		# Stop ticking
-		if(can_tick(TickFlags.TICK) && _theater != null):
-			_theater._unstage_tick(self)
-		if(can_tick(TickFlags.PHYSICS_TICK) && _theater != null):
-			_theater._unstage_physics_tick(self)
+	# Stop ticking
+	if(_theater != null):
+		_theater._unstage_tick(self)
 
 
-		# Broadcast pre exit
-		on_pre_exit.emit(self)
+	# Broadcast pre exit
+	on_pre_exit.emit(self)
 
 
-		# Core exit
-		_exit()
+	# Core exit
+	_exit()
 
 
-		# Broadcast post exit
-		on_post_exit.emit(self)
+	# Broadcast post exit
+	on_post_exit.emit(self)
 
 
-	# Cleanup prologues
-	_finish_prologues(self, _outcome)
-	_clear_prologue_chain(self)
-	_epilogue_acts.clear()
-	_prologue_acts.clear()
-	_pending_prologue_acts.clear()
-	_completed_prologue_acts.clear()
-	_has_precomputed_prologues = false
+	# Redirect to concluding
+	_redirect(Status.CONCLUDING)
+func _concluding_impl():
+
+	# Clear prologue groups
+	_prologue_groups.clear()
+
+
+	# Finish prologues
+	var p_outcome: Outcome = Outcome.INTERRUPTED if _outcome == Outcome.RETRY else _outcome
+	if(_outcome == Outcome.RETRY):
+		if(_owner_of_group != null):
+			_finish_act_group(_owner_of_group.next, p_outcome)
+	else:
+
+		# Reuse prologue groups
+		for key in _belongs_to_groups:
+			_prologue_groups.append(key.next)
+
+
+		# Finish all prologues
+		for p_group in _prologue_groups:
+			_finish_act_group(p_group, p_outcome)
+
+
+		# Reclear
+		_prologue_groups.clear()
+
+
+	# Clear chain this act created
+	_clear_act_group_chain(_owner_of_group)
+	_owner_of_group = null
+
+
+	# Unblock all other acts
+	_unblock_others()
 
 
 	# Retry
 	if(_outcome == Outcome.RETRY):
-		
-		# Reset status
-		_status = Status.NONE
-
 
 		# Retry performing
 		if(_perform_impl(true)):
 			return
 
 
-		# Revert status & Change outcome to failure since could not retry
-		_status = Status.EXITING
+		# Change outcome to failure
 		_outcome = Outcome.FAILURE
 
 
-	# Unblock
-	_unblock_others()
+	# Add epilogues
+	for key in _belongs_to_groups:
+		var e_group: ActGroup = key.prev
+		if(e_group != null):
+			_epilogue_groups[e_group] = _outcome
 
 
-	# Prerequisites for epilogue
-	var epilogue_outcome := _outcome
-	var pending_epilogue_acts := _pending_epilogue_acts
-	_pending_epilogue_acts = _continue_epilogue_acts
-	_continue_epilogue_acts = pending_epilogue_acts
+	# Increment group completed
+	for e_group in _epilogue_groups:
+		var group: ActGroup = e_group.next
+		if(_belongs_to_groups.has(group) && _belongs_to_groups[group]):
+			group._completed += 1
+			_belongs_to_groups.erase(group)
 
 
-	# Reset status
-	_status = Status.NONE
-	_is_retrying = false
-
-
-	# Let theater know this act has ended
-	if(_theater != null):
-		_theater._unstage_ongoing(self)
-
-
-	# Broadcast perform end
-	on_perform_end.emit(self)
-
-
-	# Continue epilogues
-	_continue_epilogues(self, pending_epilogue_acts, epilogue_outcome)
+	# Redirect to None
+	_redirect(Status.NONE)
 func _redirect(new_status: Status, new_outcome: Outcome = Outcome.PENDING):
 
-	# None -> prologue
-	if(_status == Status.NONE && new_status == Status.PROLOGUING):
-		_prev_status = _status
-		_status = Status.PROLOGUING
+	# None/Retrying Conclude -> prologue
+	if((_status == Status.NONE || (_status == Status.CONCLUDING && new_outcome == Outcome.RETRY)) && new_status == Status.PROLOGUING):
 		_outcome = Outcome.PENDING
+		_set_status(Status.PROLOGUING)
 		_prologue_impl()
 
-	# prologue -> Enter
+	# Prologue -> Enter
 	elif(_status == Status.PROLOGUING && new_status == Status.ENTERING):
-		_prev_status = _status
-		_status = Status.ENTERING
+		_set_status(Status.ENTERING)
 		_enter_impl()
 
 	# Enter -> Tick
 	elif(_status == Status.ENTERING && new_status == Status.TICKING):
-		_prev_status = _status
-		_status = Status.TICKING
-		_handle_ticking_impl()
+		_set_status(Status.TICKING)
+		_theater._stage_tick(self)
 
-	# prologue or Enter or Tick -> Exit
-	elif((_status == Status.PROLOGUING || _status == Status.ENTERING || _status == Status.TICKING) && new_status == Status.EXITING):
-		_prev_status = _status
-		_status = Status.EXITING
+	# Enter/Tick -> Exit
+	elif((_status == Status.ENTERING || _status == Status.TICKING) && new_status == Status.EXITING):
 		_outcome = new_outcome
+		_set_status(Status.EXITING)
 		_exit_impl()
+
+	# Prologue/Exit -> Conclude
+	elif((_status == Status.PROLOGUING || _status == Status.EXITING) && new_status == Status.CONCLUDING):
+		_outcome = new_outcome if _status == Status.PROLOGUING else _outcome
+		_set_status(Status.CONCLUDING)
+		_concluding_impl()
+
+	# Conclude -> None
+	elif(_status == Status.CONCLUDING && new_status == Status.NONE):
+		_set_status(Status.NONE)
+		_is_retrying = false
+
+
+		# Broadcast perform end
+		on_perform_end.emit(self)
+
+
+		# Continue all epilogues
+		while(!_epilogue_groups.is_empty()):
+			var e_group := _get_first_key(_epilogue_groups)
+			var e_outcome: Outcome = _epilogue_groups[e_group]
+			_epilogue_groups.erase(e_group)
+			_continue_act_group(self, e_group, e_outcome)
+
+
+
+	# None -> Initialize
+	elif(_status == Status.NONE && new_status == Status.INITIALIZING && !_has_initialized):
+		_set_status(Status.INITIALIZING)
+
+
+		# Assign new name
+		if(!_init_name.is_empty()):
+			_name = _init_name
+
+
+		# Assign new owning theater
+		if(_init_theater != null):
+			_theater = _init_theater
+			_theater._add_act(self)
+
+
+		# Broadcast pre setup
+		on_pre_setup.emit(self)
+
+
+		# Core setup
+		_setup()
+
+
+		# Mark as initialized
+		_has_initialized = true
+
+
+		# Reset status
+		_set_status(Status.NONE)
+
+
+		# Broadcast post setup
+		on_post_setup.emit(self)
+
+	# None -> Deinitialize
+	elif(_status == Status.NONE && new_status == Status.DEINITIALIZING && _has_initialized):
+		_set_status(Status.DEINITIALIZING)
+
+
+		# Broadcast pre cleanup
+		on_pre_cleanup.emit(self)
+
+
+		# Core cleanup
+		_cleanup()
+
+
+		# Unassign owning theater
+		if(_theater != null):
+			_theater._remove_act(self)
+
+
+		# Reset all
+		_name = ""
+		condition = Callable()
+		prologue = Callable()
+		block = Callable()
+		_theater = null
+		_outcome = Outcome.NONE
+		_acts_to_block = null
+		_belongs_to_groups.clear()
+		_prologue_groups.clear()
+		_epilogue_groups.clear()
+		_has_initialized = false
+		_is_retrying = false
+		_perform_count = 0
+		_tick_count = 0
+		_physics_tick_count = 0
+
+
+		# Reset status
+		_set_status(Status.NONE)
+
+
+		# Broadcast post cleanup
+		on_post_cleanup.emit(self)
 func _to_string() -> String: 
 	return _name # For easier debugging in editor

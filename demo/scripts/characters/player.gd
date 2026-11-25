@@ -30,6 +30,7 @@ var damage_act := GeneralActs.DamageAct.new()
 # Private Properties
 var _health_system := HealthSystem.new()
 var _move_direction := 0.0  # Last commanded move direction, unaffected by wall collision
+var _did_run := false
 
 
 # Public Methods
@@ -56,12 +57,16 @@ func _process(_delta: float) -> void:
 	# Play animations
 	if(!is_on_floor()):  # In Air animation
 		animation_player.play(in_air_anim)
-	elif(run_act.did_perform_in_tick()):  # Run animation
+	elif(_did_run):  # Run animation
 		var aim_direction = sign(mouse_pos.x - global_position.x)
 		var is_walking_backwards = aim_direction != 0.0 && sign(_move_direction) != aim_direction
 		animation_player.play(back_run_anim if is_walking_backwards else run_anim)
 	else:  # Idle animation
 		animation_player.play(idle_anim)
+
+
+	# Reset run flag
+	_did_run = false
 func _physics_process(delta: float) -> void:
 
 
@@ -96,6 +101,7 @@ func _ready():
 
 	# Setup Run
 	run_act.speed = run_speed
+	run_act.on_post_enter.connect(func (_act: Act) : _did_run = true)
 	run_act.init("Run Act", theater)
 
 

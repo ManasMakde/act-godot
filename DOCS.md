@@ -2,11 +2,11 @@
 
 ## ⚙️ Act Class
 
-| Enums    | Constants |
+| Enums   | Constants |
 |---------|----------|
 | [TickFlags](#tickflags) | `NONE`, `TICK`, `PHYSICS_TICK` |
-| [Status](#status) | `NONE`, `PROLOGUING`, `ENTERING`, `TICKING`, `EXITING` |
-| [Outcome](#outcome) | `INTERRUPTED`, `FAILURE`, `PENDING`, `SUCCESS`, `RETRY` |
+| [Status](#status) | `NONE`, `INITIALIZING`, `PROLOGUING`, `ENTERING`, `TICKING`, `EXITING`, `CONCLUDING`, `DEINITIALIZING` |
+| [Outcome](#outcome) | `NONE`, `INTERRUPTED`, `FAILURE`, `PENDING`, `SUCCESS`, `RETRY` |
 | [BlockType](#blocktype) | `INTERRUPT`, `PERSISTENT` |
 
 
@@ -37,46 +37,51 @@
 
 | Access | Type | Properties |
 |--------|------|--------------|
+| public | Callable | [condition](#condition) |
 | public | Callable | [prologue](#prologue) |
-| public | Array[Callable] | [perform_conditions](#perform_conditions) |
+| public | Callable | [block](#block) |
 | public | bool | [is_verbose](#is_verbose) |
+| protected | String | [_name](#_name) |
 | protected | bool | [_can_reperform](#_can_reperform) |
 | protected | [TickFlags](#tickflags) | [_tick_flags](#_tick_flags) |
 
 
 | Access | Type | Methods |
 |--------|------|--------------|
-| public | void | [init](#init)(name := "", theater: Theater = null, is_initially_enabled := true) |
+| public | void | [init](#init)(new_name := "", new_theater: Theater = null) |
 | public | void | [deinit](#deinit)() |
 | public | bool | [perform](#perform)() |
-| public | void | [perform_deferred](#perform_deferred)(tick_flag := [TickFlags](#tickflags)) |
 | public | void | [retry](#retry)() |
 | public | void | [abort](#abort)() |
-| public | void | [add_to_block](#add_to_block)(acts: Array[Act], block_type := [BlockType](#blocktype)) |
-| public | void | [remove_from_block](#remove_from_block)(acts: Array[Act]) |
-| public | void | [set_enabled](#set_enabled)(new_enabled: bool) |
-| public | bool | [did_perform_in_tick](#did_perform_in_tick)(tick_flag := [TickFlags](#tickflags)) |
-| public | bool | [has_initialized](#has_initialized)() |
-| public | bool | [is_initializing](#is_initializing)() |
-| public | bool | [is_retrying](#is_retrying)() |
+| public | void | [perform_deferred](#perform_deferred)(tick_flag := [TickFlags](#tickflags).PHYSICS_TICK) |
+| public | void | [retry_deferred](#retry_deferred)(tick_flag := [TickFlags](#tickflags).PHYSICS_TICK) |
+| public | void | [abort_deferred](#abort_deferred)(tick_flag := [TickFlags](#tickflags).PHYSICS_TICK) |
+| public | void | [cancel_perform_deferred](#cancel_perform_deferred)() |
+| public | void | [cancel_retry_deferred](#cancel_retry_deferred)() |
+| public | void | [cancel_abort_deferred](#cancel_abort_deferred)() |
+| public | void | [set_enabled](#set_enabled)(new_is_enabled: bool) |
+| public | bool | [is_performing](#is_performing)() |
 | public | bool | [is_ongoing](#is_ongoing)() |
-| public | bool | [is_active](#is_active)() |
+| public | bool | [is_retrying](#is_retrying)() |
 | public | bool | [is_enabled](#is_enabled)() |
 | public | bool | [is_blocked](#is_blocked)() |
-| public | bool | [can_tick](#can_tick)(type: [TickFlags](#tickflags)) |
-| public | Theater | [get_theater](#get_theater)() |
-| public | Node | [get_owner](#get_owner)() |
-| public | Dictionary[Act, bool] | [get_blocked_by_acts](#get_blocked_by_acts)() |
-| public | Dictionary[Act, BlockType] | [get_acts_to_block](#get_acts_to_block)() |
+| public | bool | [is_blocked_by](#is_blocked_by)(by_act: Act) |
+| public | bool | [has_initialized](#has_initialized)() |
+| public | bool | [can_tick](#can_tick)(type := [TickFlags](#tickflags).TICK \| [TickFlags](#tickflags).PHYSICS_TICK) |
+| public | String | [get_name](#get_name)() |
 | public | [Status](#status) | [get_status](#get_status)() |
+| public | [Status](#status) | [get_prev_status](#get_prev_status)() |
 | public | [Outcome](#outcome) | [get_outcome](#get_outcome)() |
+| public | [TickFlags](#tickflags) | [get_tick_flags](#get_tick_flags)() |
+| public | Dictionary[Act, bool] | [get_blocked_by_acts](#get_blocked_by_acts)() |
+| public | Dictionary[Act, [BlockType](#blocktype)] | [get_acts_to_block](#get_acts_to_block)() |
 | public | int | [get_perform_count](#get_perform_count)() |
 | public | int | [get_tick_count](#get_tick_count)() |
 | public | int | [get_physics_tick_count](#get_physics_tick_count)() |
-| public | float | [get_delta](#get_delta)() |
-| public | float | [get_physics_delta](#get_physics_delta)() |
-| public | String | [get_name](#get_name)() |
-| static | Array | [seq](#seq)(p_arrays: Array[Array]) |
+| public | int | [get_lifetime_perform_count](#get_lifetime_perform_count)() |
+| public | int | [get_lifetime_tick_count](#get_lifetime_tick_count)() |
+| public | int | [get_lifetime_physics_tick_count](#get_lifetime_physics_tick_count)() |
+| public | Theater | [get_theater](#get_theater)() |
 | protected | void | [_setup](#_setup)() <abbr title="">Virtual</abbr> |
 | protected | bool | [_can_perform](#_can_perform)() <abbr title="">Virtual</abbr> |
 | protected | [Outcome](#outcome) | [_enter](#_enter)() <abbr title="">Virtual</abbr> |
@@ -84,12 +89,12 @@
 | protected | [Outcome](#outcome) | [_physics_tick](#_physics_tick)() <abbr title="">Virtual</abbr> |
 | protected | void | [_exit](#_exit)() <abbr title="">Virtual</abbr> |
 | protected | void | [_cleanup](#_cleanup)() <abbr title="">Virtual</abbr> |
-| protected | void | [_finish](#_finish)(new_outcome := [Outcome](#outcome)) |
+| protected | void | [_finish](#_finish)(new_outcome := [Outcome](#outcome).SUCCESS) |
 | protected | void | [_block_self](#_block_self)(by_act: Act, block_type: [BlockType](#blocktype)) <abbr title="">Virtual</abbr> |
 | protected | void | [_unblock_self](#_unblock_self)(by_act: Act) <abbr title="">Virtual</abbr> |
 | protected | void | [_block_others](#_block_others)() <abbr title="">Virtual</abbr> |
 | protected | void | [_unblock_others](#_unblock_others)() <abbr title="">Virtual</abbr> |
-| protected | void | [_write_log](#_write_log)(message: String, override_name := "") <abbr title="">Virtual</abbr> |
+| protected | void | [_write_log](#_write_log)(message: String) <abbr title="">Virtual</abbr> |
 
 
 <br/>
@@ -99,18 +104,20 @@
 
 | Signature    | Signals |
 |--------------|-------|
-| \(theater: Theater, new_enabled: bool\) | [on_enable_changed](#on_enable_changed_theater) |
-| \(theater: Theater, act: Act\) | [on_perform_start](#on_perform_start) |
-| \(theater: Theater, act: Act\) | [on_perform_end](#on_perform_end) |
-| \(theater: Theater\) | [on_all_perform_end](#on_all_perform_end) |
+| \(theater: Theater,<br> new_enabled: bool\) | [on_enable_changed](#on_enable_changed_theater) |
+| \(theater: Theater,<br> act: Act\) | [on_act_status_change](#on_act_status_change) |
 
 
 | Access | Type | Methods |
 |--------|------|--------------|
-| public | bool | [is_enabled](#is_enabled_theater)() |
-| public | void | [set_enabled](#set_enabled_theater)(new_enabled: bool) |
+| public | void | [perform_all](#perform_all)() |
+| public | void | [retry_all](#retry_all)() |
 | public | void | [abort_all](#abort_all)() |
-| public | bool | [are_any_ongoing](#are_any_ongoing)() |
+| public | void | [set_enabled](#set_enabled_theater)(new_enabled: bool) |
+| public | bool | [has_act](#has_act)(act: Act) |
+| public | bool | [is_enabled](#is_enabled_theater)() |
+| public | bool | [are_any_performing](#are_any_performing)() |
+| public | Dictionary[Act, bool] | [get_all_performing_acts](#get_all_performing_acts)() |
 | public | Dictionary[Act, bool] | [get_all_acts](#get_all_acts)() |
 
 
@@ -130,19 +137,23 @@
 
 ### <a id="status"></a> enum Status
 - `NONE`: Indicates the act is not ongoing.  
-- `PROLOGUING`: Indicates the act is waiting on pending prologues to complete.
+- `INITIALIZING`: Indicates the act is initializing i.e. [`_setup()`](#_setup) is invoked.  
+- `PROLOGUING`: Indicates the act is waiting on pending prologues to complete.  
 - `ENTERING`: Indicates the act is carrying out its core behaviour.  
-- `TICKING`: Indicates the act is ticking within any or all of its [_tick](#_tick)() or [_physics_tick](#_physics_tick)() methods.
-- `EXITING`: Indicates the act perform has ended and is now finalizing.  
+- `TICKING`: Indicates the act is ticking within any or all of its [`_tick()`](#_tick) or [`_physics_tick()`](#_physics_tick) methods.
+- `EXITING`: Indicates the act's core behaviour has ended. Can only be reached if `ENTERING` happened first.  
+- `CONCLUDING`: (For internal use) Indicates the act is wrapping up after performing regardless of whether `ENTERING` happened first or not.
+- `DEINITIALIZING`: Indicates the act is deinitializing i.e. [`_cleanup()`](#_cleanup) is invoked.  
 
 
 ---
 
 
 ### <a id="outcome"></a> enum Outcome
+- `NONE`: Indicates the act has not performed yet.  
 - `INTERRUPTED`: Indicates the act was interrupted externally while performing.  
 - `FAILURE`: Indicates the act failed to complete its core behaviour.  
-- `PENDING`: Indicates the act is still pending for its core behaviour to complete which might also indicate ticking if [_tick_flags](#_tick_flags) is assigned.  
+- `PENDING`: Indicates the act is still pending for its core behaviour to complete.  
 - `SUCCESS`: Indicates the act successfully completed its core behaviour.  
 - `RETRY`:  Indicates the act is retrying its core behaviour.  
 
@@ -151,7 +162,7 @@
 
 
 ### <a id="blocktype"></a> enum BlockType
-- `INTERRUPT`: Merely interrupts the act (if ongoing) when the blocker act starts performing.
+- `INTERRUPT`: Merely interrupts the act (if ongoing) just when the blocker act starts performing.
 - `PERSISTENT`: Keeps the act blocked for the entire duration of the blocker act performing.  
 
 
@@ -159,14 +170,14 @@
 
 
 ### <a id="on_pre_setup"></a> signal on_pre_setup(act: Act)
-Emitted just before [_setup](#_setup)() method is called.
+Emitted just before [`_setup()`](#_setup) method is called.
 
 
 ---
 
 
 ### <a id="on_post_setup"></a> signal on_post_setup(act: Act)
-Emitted just after [_setup](#_setup)() method has been called.
+Emitted just after [`_setup()`](#_setup) method has been called.
 
 
 ---
@@ -188,7 +199,7 @@ Emitted whenever a perform is requested, after checking if the act can perform.
 
 
 ### <a id="on_perform_start_act"></a> signal on_perform_start(act: Act)
-Emitted just as [perform](#perform)() has started, before prologuing.
+Emitted just as [`perform()`](#perform) has started, before prologuing.
 
 
 ---
@@ -202,7 +213,7 @@ Will not be emitted if act has no prologues.
 ---
 
 
-### <a id="on_prologue_complete"></a> signal on_prologue_complete(act: Act, p_act: Act, p_outcome: Outcome)
+### <a id="on_prologue_complete"></a> signal on_prologue_complete(act: Act, p_act: Act, p_outcome: [Outcome](#outcome))
 Emitted whenever a single prologue act has completed.
 
 
@@ -218,77 +229,77 @@ Will not be emitted if act has no prologues or If any of the prologues failed.
 
 
 ### <a id="on_pre_enter"></a> signal on_pre_enter(act: Act)
-Emitted just before [_enter](#_enter)() method is called.
+Emitted just before [`_enter()`](#_enter) method is called.
 
 
 ---
 
 
 ### <a id="on_post_enter"></a> signal on_post_enter(act: Act)
-Emitted just after [_enter](#_enter)() method has been called.
+Emitted just after [`_enter()`](#_enter) method has been called.
 
 
 ---
 
 
 ### <a id="on_pre_tick"></a> signal on_pre_tick(act: Act)
-Emitted just before [_tick](#_tick)() method is called.
+Emitted just before [`_tick()`](#_tick) method is called.
 
 
 ---
 
 
 ### <a id="on_post_tick"></a> signal on_post_tick(act: Act)
-Emitted just after [_tick](#_tick)() method has been called.
+Emitted just after [`_tick()`](#_tick) method has been called.
 
 
 ---
 
 
 ### <a id="on_pre_physics_tick"></a> signal on_pre_physics_tick(act: Act)
-Emitted just before [_physics_tick](#_physics_tick)() method is called.
+Emitted just before [`_physics_tick()`](#_physics_tick) method is called.
 
 
 ---
 
 
 ### <a id="on_post_physics_tick"></a> signal on_post_physics_tick(act: Act)
-Emitted just after [_physics_tick](#_physics_tick)() method has been called.
+Emitted just after [`_physics_tick()`](#_physics_tick) method has been called.
 
 
 ---
 
 
 ### <a id="on_pre_exit"></a> signal on_pre_exit(act: Act)
-Emitted just before [_exit](#_exit)() method is called.
+Emitted just before [`_exit()`](#_exit) method is called.
 
 
 ---
 
 
 ### <a id="on_post_exit"></a> signal on_post_exit(act: Act)
-Emitted just after [_exit](#_exit)() method has been called.
+Emitted just after [`_exit()`](#_exit) method has been called.
 
 
 ---
 
 
 ### <a id="on_perform_end_act"></a> signal on_perform_end(act: Act)
-Emitted just as [perform](#perform)() has ended, after exiting.
+Emitted just as [`perform()`](#perform) has completely ended.
 
 
 ---
 
 
 ### <a id="on_pre_cleanup"></a> signal on_pre_cleanup(act: Act)
-Emitted just before [_cleanup](#_cleanup)() method is called.
+Emitted just before [`_cleanup()`](#_cleanup) method is called.
 
 
 ---
 
 
 ### <a id="on_post_cleanup"></a> signal on_post_cleanup(act: Act)
-Emitted just after [_cleanup](#_cleanup)() method has been called.
+Emitted just after [`_cleanup()`](#_cleanup) method has been called.
 
 
 ---
@@ -301,7 +312,7 @@ Emitted whenever the act has been enabled/disabled.
 ---
 
 
-### <a id="on_block_changed"></a> signal on_block_changed(act: Act, blocking_act: Act, block_type: BlockType, did_block: bool)
+### <a id="on_block_changed"></a> signal on_block_changed(act: Act, blocking_act: Act, block_type: [BlockType](#blocktype), did_block: bool)
 Emitted whenever the act has been blocked/unblocked.
 
 
@@ -309,35 +320,84 @@ Emitted whenever the act has been blocked/unblocked.
 
 
 ### <a id="prologue"></a> var prologue: Callable
-`Default: func(act: Act) -> Array[Act]: return []`  
+`Default: func(act: Act) -> Array[Array]: return []`  
 
-Assign this with a function which returns a list of acts, All acts in that list will be performed in parallel before the main act is performed.  
-If the list contains `null` or if any act failed to perform it will be treated as prologuing failed & directly proceeed to [`_exit()`](#_exit) with [`get_outcome()`](#get_outcome) reflecting the failure.  
+If assigned, Then all acts returned by this function will be performed before this main act.  
+ 
+The return value of the function is a nested array.  
+The outer array are all the act groups to be performed in sequence.   
+The inner array are act groups which will all be performed in parallel.  
+If `null` is anywhere in the return value then the main act will fail.  
+If `prologue` itself is not assigned then prologuing is skipped.  
+If any of the prologue acts fail or are interrupted, then the main act itself will also fail or be interrupted.   
+
+Example 1:
 ```gdscript
-my_act.prologue = func(act: Act) -> Array[Act]:
+my_main_act.prologue = func(act: Act) -> Array[Array]:
+	return [
+		[my_act_a1, my_act_a2],
+		[my_act_b1, my_act_b2, my_act_b3],
+		[my_act_c1],
+	]
+```
 
-	if to_fail:
-		return [null]  # This will intentionally fail the act
+First `a1` & `a2` will enter in parallel,  
+After both are completed only then `b1`, `b2` & `b3` will enter,  
+After all 3 are completed only then `c1` will enter,  
+Then finally `main` will enter.  
 
-	return [my_act_1, my_act_2]  # my_act_1 & my_act_2 will be performed in parallel
+Example 2:  
+```gdscript
+my_main_act.prologue = func(act: Act) -> Array[Array]:
+	return null
+	# or return [null]
+	# or return [[null]]
+	# or return [[my_act_a1, null]]
+```
+In this case `main` will fail.
+
+Example 3:
+```gdscript
+my_main_act.prologue = func(act: Act) -> Array[Array]:
+	return []
+#
+# or
+#
+# my_main_act.prologue = Callable()
+```
+In this case `main` will directly continue to enter.  
+
+
+---
+
+
+### <a id="block"></a> var block: Callable
+`Default: func(act: Act) -> Dictionary[Act, BlockType]`
+
+If assigned, Then all acts returned by this function will be blocked by this act when it starts performing.  
+```gdscript
+func _ready():
+	theater = get_node("Theater")
+	damaged_act.block = func(act: Act) -> Dictionary[Act, Act.BlockType]:
+		return { walk_act: Act.BlockType.PERSISTENT }  # Walking is blocked while player is taking damage
+	damaged_act.init("Damaged Act", theater)
 ```
 
 
 ---
 
 
-### <a id="perform_conditions"></a> var perform_conditions: Array[Callable]
-`Default: []`  
+### <a id="condition"></a> var condition: Callable
+`Default: func(act: Act) -> bool`  
 
-Used when overriding [`_can_perform()`](#_can_perform) isn't sufficient and additional external conditions are required. Signature is `func(act: Act) -> bool`.
+Used when overriding [`_can_perform()`](#_can_perform) isn't sufficient and an additional external condition is required.  
 ```gdscript
 func _physics_process(_delta):
 	jump_act.perform()
 
 func _ready():
-	jump_act.perform_conditions.append(func(_act: Act) -> bool:
+	jump_act.condition = func(act: Act) -> bool:
 		return Input.is_action_just_pressed("jump")  # Only jump when jump input is pressed
-	)
 	jump_act.init("Jump Act", theater)
 ```
 
@@ -354,10 +414,19 @@ Controls whether or not to print warnings. Set to `false` to silence them.
 ---
 
 
-### <a id="_can_reperform"></a> var _can_reperform: bool
-> **Note:** Should only be assigned inside the [`_setup()`](#_setup) method.  
+### <a id="_name"></a> var _name: String
+`Default: ""`  
 
+Name of the act, Mainly useful for debugging purposes.
+
+
+---
+
+
+### <a id="_can_reperform"></a> var _can_reperform: bool
 `Default: false` 
+
+> **Note:** Should only be assigned inside the [`_setup()`](#_setup) method.  
 
 If `true` then calling `perform()` on an ongoing act will abort the act interruptively and then perform.  
 If `false` then current ongoing perform must be completed/aborted manually before calling `perform()` again.
@@ -366,10 +435,10 @@ If `false` then current ongoing perform must be completed/aborted manually befor
 ---
 
 
-### <a id="_tick_flags"></a> var _tick_flags: TickFlags
-> **Note:** Should only be assigned inside the [`_setup()`](#_setup) method.  
-
+### <a id="_tick_flags"></a> var _tick_flags: [TickFlags](#tickflags)
 `Default: TickFlags.NONE`  
+
+> **Note:** Should only be assigned inside the [`_setup()`](#_setup) method.  
 
 Determines which tick methods are to be called. Look into [`_enter()`](#_enter) & [`TickFlags`](#tickflags) to learn more.
 
@@ -377,7 +446,7 @@ Determines which tick methods are to be called. Look into [`_enter()`](#_enter) 
 ---
 
 
-### <a id="init"></a> func init(name := "", theater: Theater = null, is_initially_enabled := true)
+### <a id="init"></a> func init(new_name := "", new_theater: Theater = null)
 This method is used to initialize the act. Generally this will be called in [`Node._ready()`][Godot-Ready] though it can be used elsewhere if required.  
 ```gdscript
 func _ready():
@@ -385,12 +454,12 @@ func _ready():
 	my_act.on_post_enter.connect(func(act: Act):
 		print("Before Entering")
 	)
-	my_act.prologue = func(act: Act) -> Array[Act]:
-		return [some_act]
+	my_act.prologue = func(act: Act) -> Array[Array]:
+		return [[some_act]]
 	my_act.my_var = 10
 	my_act.init("My Act", theater)
 ```
-i.e. You should ideally set all Signals, Prologues, Onetime Properties, etc before you call `init()`.  
+i.e. You should ideally set all Signals, Prologues, Blocks, Conditions, Onetime Properties, etc before you call `init()`.  
 Calling `init()` will internally call your overridden `_setup()` method.
 
 
@@ -404,13 +473,14 @@ Generally this will be called in [`Node._exit_tree()`][Godot-ExitTree].
 func _exit_tree():
 	my_act.deinit()
 ```
-Calling `deinit()` will internally call your overridden `_cleanup()` method.
+Calling `deinit()` will abort the act if it was performing, then internally call your overridden `_cleanup()` method.  
+It also resets [`condition`](#condition), [`prologue`](#prologue) & [`block`](#block) to `Callable()` however signals remain unaffected.
 
 
 ---
 
 
-### <a id="perform"></a> func perform()
+### <a id="perform"></a> func perform() -> bool
 Call this method when you want your defined act behaviour to run. This will start the perform lifecycle of the act. Returns `false` if act could not perform.  
 ```gdscript
 func _physics_process(_delta):
@@ -422,17 +492,8 @@ func _physics_process(_delta):
 ---
 
 
-### <a id="perform_deferred"></a> func perform_deferred(tick_flag := TickFlags.PHYSICS_TICK)
-> **Note:** Requires a `Theater` to be assigned.
-
-This will delay off the [`perform()`](#perform) until the next tick. Useful to avoid infinite recursion when trying to reperform an act.
-
-
----
-
-
 ### <a id="retry"></a> func retry()
-If the act is performing then this function will finish the act with [Outcome.RETRY](#outcome) which will cause the act to reperform.   
+If the act is performing then this function will finish the act with [Outcome.RETRY](#outcome) which will cause the act to reperform. 
 If the act is not performing this will simply call [`perform()`](#perform).   
 
 
@@ -447,29 +508,61 @@ Won't do anything if the act was not performing.
 ---
 
 
-### <a id="add_to_block"></a> func add_to_block(acts: Array[Act], block_type := BlockType.PERSISTENT)
-Stores which other acts to block while performing.  
-```gdscript
-func _ready():
-	theater = get_node("Theater")
-	damaged_act.add_to_block([walk_act])  # Walking is blocked while player is taking damage
-	damaged_act.init("Damaged Act", theater)
-```
+### <a id="perform_deferred"></a> func perform_deferred(tick_flag := TickFlags.PHYSICS_TICK)
+> **Note:** Requires a `Theater` to be assigned.
 
-Also look into [BlockType](#blocktype).
+This will delay off the [`perform()`](#perform) until the next tick. Useful to avoid infinite recursion when trying to reperform an act.
 
 
 ---
 
 
-### <a id="remove_from_block"></a> func remove_from_block(acts: Array[Act])
-Removes given acts from being blocked.
+### <a id="retry_deferred"></a> func retry_deferred(tick_flag := TickFlags.PHYSICS_TICK)
+> **Note:** Requires a `Theater` to be assigned.
+
+This will delay off the [`retry()`](#retry) until the next tick.
 
 
 ---
 
 
-### <a id="set_enabled"></a> func set_enabled(new_enabled: bool)
+### <a id="abort_deferred"></a> func abort_deferred(tick_flag := TickFlags.PHYSICS_TICK)
+> **Note:** Requires a `Theater` to be assigned.
+
+This will delay off the [`abort()`](#abort) until the next tick.
+
+
+---
+
+
+### <a id="cancel_perform_deferred"></a> func cancel_perform_deferred()
+> **Note:** Requires a `Theater` to be assigned.
+
+This will cancel the requested [`perform_deferred()`](#perform_deferred) if not already performed yet.  
+
+
+---
+
+
+### <a id="cancel_retry_deferred"></a> func cancel_retry_deferred()
+> **Note:** Requires a `Theater` to be assigned.
+
+This will cancel the requested [`retry_deferred()`](#retry_deferred) if not already retried yet.  
+
+
+---
+
+
+### <a id="cancel_abort_deferred"></a> func cancel_abort_deferred()
+> **Note:** Requires a `Theater` to be assigned.
+
+This will cancel the requested [`abort_deferred()`](#abort_deferred) if not already aborted yet.  
+
+
+---
+
+
+### <a id="set_enabled"></a> func set_enabled(new_is_enabled: bool)
 Disables/Enables the act i.e. If an act is disabled then it can no longer [`perform()`](#perform) and any act that was ongoing will be interrupted.
 ```gdscript
 my_act.set_enabled(false)  # Disable act
@@ -480,29 +573,15 @@ my_act.set_enabled(true)  # Enable act
 ---
 
 
-### <a id="did_perform_in_tick"></a> func did_perform_in_tick(tick_flag := TickFlags.PHYSICS_TICK) -> bool
-Returns `true` if the act has performed atleast once in the span of the current tick.  
-```gdscript
-func _physics_process(_delta):
-	print(my_act.did_perform_in_tick(Act.TickFlags.PHYSICS_TICK))  # false
-	my_act.perform()
-	print(my_act.did_perform_in_tick(Act.TickFlags.PHYSICS_TICK))  # true
-```
+### <a id="is_performing"></a> func is_performing() -> bool
+Returns `true` if the act is currently performing.
 
 
 ---
 
 
-### <a id="has_initialized"></a> func has_initialized() -> bool
-Returns `true` if the act has been [initialized](#init). Resets to `false` once [deinitialized](#deinit)
-
-
-
----
-
-
-### <a id="is_initializing"></a> func is_initializing() -> bool
-Returns `true` if the act is currently in between [`init()`](#init) or [`deinit()`](#deinit).
+### <a id="is_ongoing"></a> func is_ongoing() -> bool
+Returns `true` if the act is currently performing but is past prologuing i.e. is carrying out the core behaviour.
 
 
 ---
@@ -510,20 +589,6 @@ Returns `true` if the act is currently in between [`init()`](#init) or [`deinit(
 
 ### <a id="is_retrying"></a> func is_retrying() -> bool
 Returns `true` if the act is currently performing due to a retry.
-
-
----
-
-
-### <a id="is_ongoing"></a> func is_ongoing() -> bool
-Returns `true` if the act is currently performing.
-
-
----
-
-
-### <a id="is_active"></a> func is_active() -> bool
-Returns `true` if the act is currently between entering & exiting.
 
 
 ---
@@ -543,90 +608,22 @@ Returns `true` if the act is currently blocked by 1 or more other acts.
 ---
 
 
-### <a id="can_tick"></a> func can_tick(type: TickFlags) -> bool
+### <a id="is_blocked_by"></a> func is_blocked_by(by_act: Act) -> bool
+Checks if the act is currently blocked by given act.  
+
+
+---
+
+
+### <a id="has_initialized"></a> func has_initialized() -> bool
+Returns `true` if the act has been [initialized](#init). Resets to `false` once [deinitialized](#deinit)
+
+
+---
+
+
+### <a id="can_tick"></a> func can_tick(type := TickFlags.TICK | TickFlags.PHYSICS_TICK) -> bool
 Returns `true` if the act can tick on the given flag type(s).
-
-
----
-
-
-### <a id="get_theater"></a> func get_theater() -> Theater
-> **Note:** Requires a `Theater` to be assigned.
-
-Returns the `Theater` the act belongs to. returns null if theater not assigned.
-
-
----
-
-
-### <a id="get_owner"></a> func get_owner() -> Node
-> **Note:** Requires a `Theater` to be assigned.
-
-Returns the [node][Godot-Node] the `Theater` is attached to. Returns null if theater not assigned
-
-
----
-
-
-### <a id="get_blocked_by_acts"></a> func get_blocked_by_acts() -> Dictionary[Act, bool]
-Returns a copy of the set of acts currently blocking this act.
-
-
----
-
-
-### <a id="get_acts_to_block"></a> func get_acts_to_block() -> Dictionary[Act, BlockType]
-Returns a copy of the acts this act will block along with their [`BlockType`](#blocktype), As assigned via [add_to_block](#add_to_block).
-
-
----
-
-
-### <a id="get_status"></a> func get_status() -> [Status](#status)
-Returns the current [Status](#status) of the act.
-
-
----
-
-
-### <a id="get_outcome"></a> func get_outcome() -> [Outcome](#outcome)
-Returns the outcome of [`_enter()`](#_enter) or any of the tick methods.  
-
-
----
-
-
-### <a id="get_perform_count"></a> func get_perform_count() -> int
-Returns how many times the act has performed since [initialized](#init).
-
-
----
-
-
-### <a id="get_tick_count"></a> func get_tick_count() -> int
-Returns how many times [`_tick()`](#_tick) has been called since [initialized](#init).
-
-
----
-
-
-### <a id="get_physics_tick_count"></a> func get_physics_tick_count() -> int
-Returns how many times [`_physics_tick()`](#_physics_tick) has been called since [initialized](#init).
-
----
-
-
-### <a id="get_delta"></a> func get_delta() -> float
-Returns the theater's [`get_process_delta_time()`][Godot-ProcessDeltaTime]  
-(Kept for consistency sake)
-
-
----
-
-
-### <a id="get_physics_delta"></a> func get_physics_delta() -> float
-Returns the theater's [`get_physics_process_delta_time()`][Godot-PhysicsDeltaTime]  
-(Kept for consistency sake)
 
 
 ---
@@ -640,35 +637,94 @@ Mainly useful for debugging purposes.
 ---
 
 
-### <a id="seq"></a> static func seq(p_arrays: Array[Array]) -> Array
-This method is to be used **only** inside [prologue](#prologue), It allows you to call prologue acts in sequence.  
-```gdscript
-my_act.prologue = func(act: Act) -> Array[Act]:
-	return Act.seq([
-		[my_act_a1],
-		[my_act_b1, my_act_b2],
-		[my_act_c1],
-	])
-```
-In the above example `my_act_a1` will perform first,  
-then `my_act_b1` & `my_act_b2` will perform in parallel,  
-then `my_act_c1` will perform last.  
-And then after all prologue acts are complete would `my_act` be performed.  
+### <a id="get_status"></a> func get_status() -> [Status](#status)
+Returns the current [Status](#status) of the act.
 
-This is how to do it without using `seq()`:
-```gdscript
-my_act.prologue = func(act: Act) -> Array[Act]:
-	return [my_act_c1]
 
-my_act_c1.prologue = func(act: Act) -> Array[Act]:
-	return [my_act_b1, my_act_b2]
+---
 
-my_act_b1.prologue = func(act: Act) -> Array[Act]:
-	return [my_act_a1]
 
-my_act_b2.prologue = func(act: Act) -> Array[Act]:
-	return [my_act_a1]
-```
+### <a id="get_prev_status"></a> func get_prev_status() -> [Status](#status)
+Returns the previous [Status](#status) the act was in before the current one.
+
+
+---
+
+
+### <a id="get_outcome"></a> func get_outcome() -> [Outcome](#outcome)
+Returns the outcome of the last perform of the act.  
+
+
+---
+
+
+### <a id="get_tick_flags"></a> func get_tick_flags() -> [TickFlags](#tickflags)
+Returns the assigned [`_tick_flags`](#_tick_flags)
+
+
+---
+
+
+### <a id="get_blocked_by_acts"></a> func get_blocked_by_acts() -> Dictionary[Act, bool]
+Returns all the acts currently blocking this act. (Treat as a set)
+
+
+---
+
+
+### <a id="get_acts_to_block"></a> func get_acts_to_block() -> Dictionary[Act, [BlockType](#blocktype)]
+Returns all the acts this act is currently blocking along with their [BlockType](#blocktype). Returns `null` if none.  
+
+
+---
+
+
+### <a id="get_perform_count"></a> func get_perform_count() -> int
+Returns how many times the act has performed since [initialized](#init). Resets once [deinitialized](#deinit).
+
+
+---
+
+
+### <a id="get_tick_count"></a> func get_tick_count() -> int
+Returns how many times [`_tick()`](#_tick) has been invoked since [initialized](#init). Resets once [deinitialized](#deinit).
+
+
+---
+
+
+### <a id="get_physics_tick_count"></a> func get_physics_tick_count() -> int
+Returns how many times [`_physics_tick()`](#_physics_tick) has been invoked since [initialized](#init). Resets once [deinitialized](#deinit).
+
+
+---
+
+
+### <a id="get_lifetime_perform_count"></a> func get_lifetime_perform_count() -> int
+Returns how many times the act has performed since its existance. Never resets.
+
+
+---
+
+
+### <a id="get_lifetime_tick_count"></a> func get_lifetime_tick_count() -> int
+Returns how many times [`_tick()`](#_tick) has been invoked since the act existed. Never resets.
+
+
+---
+
+
+### <a id="get_lifetime_physics_tick_count"></a> func get_lifetime_physics_tick_count() -> int
+Returns how many times [`_physics_tick()`](#_physics_tick) has been invoked since the act existed. Never resets.
+
+
+---
+
+
+### <a id="get_theater"></a> func get_theater() -> Theater
+> **Note:** Requires a `Theater` to be assigned.
+
+Returns the `Theater` the act belongs to. returns null if theater not assigned.
 
 
 ---
@@ -686,7 +742,7 @@ var rigid_body: RigidBody2D
 func _setup():
 	_can_reperform = true
 	_tick_flags = TickFlags.TICK
-	rigid_body = get_owner().get_node("RigidBody2D")
+	rigid_body = get_theater().get_node("RigidBody2D")
 	# etc etc
 ```
 
@@ -727,7 +783,7 @@ class_name RunAct extends Act
 func _enter() -> Outcome:
 	var did_move: bool
 
-	# run logic here
+	# Run logic here...
 
 	return Outcome.SUCCESS if did_move else Outcome.FAILURE
 ```
@@ -753,7 +809,7 @@ func _physics_tick() -> Outcome:
 
 	# Move logic here...
 
-	# Returning pending continues ticking, returning anything else makes the act proceeed into _exit()
+	# Returning pending continues ticking, returning anything else makes the act proceed into _exit()
 	return Outcome.SUCCESS if reached_destination() else Outcome.PENDING
 ```
 
@@ -777,8 +833,9 @@ Return `Outcome.RETRY` if you want the act to perform again without continuing w
 ---
 
 
-### <a id="_tick"></a> func _tick() -> Outcome
-> **Note:** This method is only meant to be overridden never invoked, Except when using `super._tick()`.
+### <a id="_tick"></a> func _tick() -> [Outcome](#outcome)
+> **Note:** This method is only meant to be overridden never invoked, Except when using `super._tick()`.  
+> Also requires a `Theater` to be assigned.
 
 This method is meant to be overridden and should contain the visual frame ticking logic of the act.  
 Look into [`_enter()`](#_enter) to understand how the return value works.
@@ -787,8 +844,9 @@ Look into [`_enter()`](#_enter) to understand how the return value works.
 ---
 
 
-### <a id="_physics_tick"></a> func _physics_tick() -> Outcome
-> **Note:** This method is only meant to be overridden never invoked, Except when using `super._physics_tick()`.
+### <a id="_physics_tick"></a> func _physics_tick() -> [Outcome](#outcome)
+> **Note:** This method is only meant to be overridden never invoked, Except when using `super._physics_tick()`.  
+> Also requires a `Theater` to be assigned.
 
 This method is meant to be overridden and should contain the physics frame ticking logic of the act.  
 Look into [`_enter()`](#_enter) to understand how the return value works.
@@ -800,7 +858,7 @@ Look into [`_enter()`](#_enter) to understand how the return value works.
 ### <a id="_exit"></a> func _exit()
 > **Note:** This method is only meant to be overridden never invoked, Except when using `super._exit()`.
 
-This method is meant to be overridden and should contain the finialization logic after [Entering](#_enter).  
+This method is meant to be overridden and should contain the finalization logic after [Entering](#_enter).  
 ```gdscript
 class_name MoveAct extends Act
 
@@ -837,13 +895,13 @@ func _cleanup():
 
 
 ### <a id="_finish"></a> func _finish(new_outcome := Outcome.SUCCESS)
-This method is only meant to be invoked in [`_enter()`](#_enter) and should not be overridden.  
+This method is only meant to be invoked in [`_enter()`](#_enter) or any of the ticking methods. It should not be overridden.  
 
 
 ---
 
 
-### <a id="_block_self"></a> func _block_self(by_act: Act, block_type: BlockType)
+### <a id="_block_self"></a> func _block_self(by_act: Act, block_type: [BlockType](#blocktype))
 This method is used internally, Only kept incase some special functionality needs to be hooked when act is being blocked. 
 ```gdscript
 class_name MyAct extends Act
@@ -852,8 +910,9 @@ func _block_self(by_act: Act, block_type: BlockType):
 
 	super._block_self(by_act, block_type)
 
-	# custom functionality
+	# Custom functionality
 ```
+
 
 ---
 
@@ -867,7 +926,7 @@ func _unblock_self(by_act: Act):
 
 	super._unblock_self(by_act)
 
-	# custom functionality
+	# Custom functionality
 ```
 
 
@@ -883,7 +942,7 @@ func _block_others():
 
 	super._block_others()
 
-	# custom functionality
+	# Custom functionality
 ```
 
 
@@ -899,15 +958,18 @@ func _unblock_others():
 
 	super._unblock_others()
 
-	# custom functionality
+	# Custom functionality
 ```
 
 
 ---
 
 
-### <a id="_write_log"></a> func _write_log(message: String, override_name := "")
+### <a id="_write_log"></a> func _write_log(message: String)
 Used internally to log warning messages when [is_verbose](#is_verbose) is `true`. Only kept incase some special functionality needs to be hooked when a warning is logged.
+
+
+---
 
 
 <br/>
@@ -916,42 +978,43 @@ Used internally to log warning messages when [is_verbose](#is_verbose) is `true`
 ## 📖 Theater Descriptions
 
 ### <a id="on_enable_changed_theater"></a> signal on_enable_changed(theater: Theater, new_enabled: bool)
-Emitted whenever theater has been enabled/disabled.
+Emitted whenever theater has been enabled/disabled.  
+Also emitted when the `Theater` node enters/exits the scene tree.
 
 
 ---
 
 
-### <a id="on_perform_start"></a> signal on_perform_start(theater: Theater, act: Act)
-Emitted whenever any of acts assigned to the theater has started to performed.
+### <a id="on_act_status_change"></a> signal on_act_status_change(theater: Theater, act: Act)
+Emitted whenever any act associated with the theater has its status changed.
 
 
 ---
 
 
-### <a id="on_perform_end"></a> signal on_perform_end(theater: Theater, act: Act)
-Emitted whenever any of acts assigned to the theater has completed performing.
+### <a id="perform_all"></a> func perform_all()
+Performs all acts associated with the theater.
 
 
 ---
 
 
-### <a id="on_all_perform_end"></a> signal on_all_perform_end(theater: Theater)
-Emitted whenever all of the acts assigned to the theater have completed performing and none are ongoing anymore.  
-Useful for idle checking, etc.
+### <a id="retry_all"></a> func retry_all()
+Retries all acts associated with the theater.
 
 
 ---
 
 
-### <a id="is_enabled_theater"></a> func is_enabled() -> bool
-Returns `true` if theater is currently enabled.
+### <a id="abort_all"></a> func abort_all()
+Aborts all acts associated with the theater.
+
 
 ---
 
 
 ### <a id="set_enabled_theater"></a> func set_enabled(new_enabled: bool)
-Disables/Enables theater i.e. If a theater is disabled then all acts assigned to it can no longer [`perform()`](#perform) and any act that was ongoing will be interrupted.
+Disables/Enables theater i.e. If a theater is disabled then all acts assigned to it can no longer [`perform()`](#perform), any act that was ongoing will be interrupted and any pending deferred calls will be cancelled.
 ```gdscript
 theater.set_enabled(false)  # Disable theater
 theater.set_enabled(true)  # Enable theater
@@ -961,30 +1024,39 @@ theater.set_enabled(true)  # Enable theater
 ---
 
 
-### <a id="abort_all"></a> func abort_all()
-Calls [`abort()`](#abort) on all currently ongoing acts.
+### <a id="has_act"></a> func has_act(act: Act) -> bool
+Checks if the given act is associated with the theater.  
 
 
 ---
 
 
-### <a id="are_any_ongoing"></a> func are_any_ongoing() -> bool
-Returns `true` if any act is currently performing.
+### <a id="is_enabled_theater"></a> func is_enabled() -> bool
+Returns `true` if theater is currently enabled.
+
+
+---
+
+
+### <a id="are_any_performing"></a> func are_any_performing() -> bool
+Checks if any acts associated with the theater are currently performing.  
+
+
+---
+
+
+### <a id="get_all_performing_acts"></a> func get_all_performing_acts() -> Dictionary[Act, bool]
+Returns all acts associated with the theater that are currently performing. (Treat as a set)
 
 
 ---
 
 
 ### <a id="get_all_acts"></a> func get_all_acts() -> Dictionary[Act, bool]
-Returns all the acts assigned to the theater.
+Returns all the acts assigned to the theater. (Treat as a set)
 
 
-
-[Act-Lifecycle]: https://github.com/ManasMakde/act/blob/main/images/act-lifecycle.png
 [Godot-Ready]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-ready
 [Godot-Process]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-process
 [Godot-PhysicsProcess]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-physics-process
-[Godot-Node]: https://docs.godotengine.org/en/stable/classes/class_node.html
-[Godot-ProcessDeltaTime]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-method-get-process-delta-time
-[Godot-PhysicsDeltaTime]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-method-get-physics-process-delta-time
 [Godot-ExitTree]: http://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-exit-tree
