@@ -319,6 +319,25 @@ Emitted whenever the act has been blocked/unblocked.
 ---
 
 
+### <a id="condition"></a> var condition: Callable
+`Default: Callable()`  
+`Signature: func(act: Act) -> bool`  
+
+Used when overriding [`_can_perform()`](#_can_perform) isn't sufficient and an additional external condition is required.  
+```gdscript
+func _physics_process(_delta):
+	jump_act.perform()
+
+func _ready():
+	jump_act.condition = func(act: Act) -> bool:
+		return Input.is_action_just_pressed("jump")  # Only jump when jump input is pressed
+	jump_act.init("Jump Act", theater)
+```
+
+
+---
+
+
 ### <a id="prologue"></a> var prologue: Callable
 `Default: Callable()`  
 `Signature: func(act: Act) -> Array[Array]: return []`  
@@ -382,25 +401,6 @@ func _ready():
 	damaged_act.block = func(act: Act) -> Dictionary[Act, Act.BlockType]:
 		return { walk_act: Act.BlockType.PERSISTENT }  # Walking is blocked while player is taking damage
 	damaged_act.init("Damaged Act", theater)
-```
-
-
----
-
-
-### <a id="condition"></a> var condition: Callable
-`Default: Callable()`  
-`Signature: func(act: Act) -> bool`  
-
-Used when overriding [`_can_perform()`](#_can_perform) isn't sufficient and an additional external condition is required.  
-```gdscript
-func _physics_process(_delta):
-	jump_act.perform()
-
-func _ready():
-	jump_act.condition = func(act: Act) -> bool:
-		return Input.is_action_just_pressed("jump")  # Only jump when jump input is pressed
-	jump_act.init("Jump Act", theater)
 ```
 
 
