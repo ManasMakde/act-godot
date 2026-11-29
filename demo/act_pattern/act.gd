@@ -79,9 +79,9 @@ signal on_post_cleanup(act: Act)
 signal on_enable_changed(act: Act, new_is_enabled: bool)
 signal on_block_changed(act: Act, blocking_act: Act, block_type: BlockType, did_block: bool)
 
-var condition: Callable = Callable()  # func(act: Act) -> bool
-var prologue: Callable = Callable()  # func(act: Act) -> Array[Array[Act]]
-var block: Callable = Callable()  # func(act: Act) -> Dictionary[Act, BlockType]
+var condition := Callable()  # func(act: Act) -> bool
+var prologue := Callable()  # func(act: Act) -> Array[Array[Act]]
+var block := Callable()  # func(act: Act) -> Dictionary[Act, BlockType]
 var is_verbose := false
 
 func init(new_name: String = "", new_theater: Theater = null):
@@ -107,6 +107,12 @@ func perform_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 		_write_log("Cannot perform deferred, Assign a theater first!")
 		return
 
+
+	# Warn if theater disabled
+	if(!_theater.is_enabled()):
+		_write_log("Cannot perform deferred, Theater is disabled!")
+		return
+
 	_theater._perform_deferred(self, tick_flag)
 func retry_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 
@@ -115,12 +121,24 @@ func retry_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 		_write_log("Cannot retry deferred, Assign a theater first!")
 		return
 
+
+	# Warn if theater disabled
+	if(!_theater.is_enabled()):
+		_write_log("Cannot retry deferred, Theater is disabled!")
+		return
+
 	_theater._retry_deferred(self, tick_flag)
 func abort_deferred(tick_flag: TickFlags = TickFlags.PHYSICS_TICK):
 
 	# Warn if null theater
 	if(_theater == null):
 		_write_log("Cannot abort deferred, Assign a theater first!")
+		return
+
+
+	# Warn if theater disabled
+	if(!_theater.is_enabled()):
+		_write_log("Cannot abort deferred, Theater is disabled!")
 		return
 
 	_theater._abort_deferred(self, tick_flag)
@@ -194,7 +212,7 @@ func get_tick_flags() -> TickFlags:
 	return _tick_flags
 func get_blocked_by_acts() -> Dictionary[Act, bool]:
 	return _blocked_by_acts
-func get_acts_to_block():
+func get_acts_to_block() -> Dictionary[Act, BlockType]:
 	return _acts_to_block
 func get_perform_count() -> int:
 	return _perform_count
@@ -279,14 +297,16 @@ func _unblock_self(by_act: Act):
 func _block_others():
 
 	# Return if no block assigned
-	if(block == null or block.is_null()):
+	if(block.is_null()):
 		return
 
 
 	# Get acts to block
-	_acts_to_block = block.call(self)
-	if(_acts_to_block == null):
+	_acts_to_block.clear()
+	var block_out = block.call(self)
+	if(block_out == null):
 		return
+	_acts_to_block.assign(block_out)
 
 
 	# Iterate and block others
@@ -300,7 +320,7 @@ func _block_others():
 func _unblock_others():
 
 	# Return if nothing to unblock
-	if(_acts_to_block == null):
+	if(_acts_to_block.is_empty()):
 		return
 
 
@@ -313,7 +333,7 @@ func _unblock_others():
 
 
 	# Reset acts to block
-	_acts_to_block = null
+	_acts_to_block.clear()
 func _write_log(message: String):
 
 	if(!is_verbose):
@@ -323,36 +343,28 @@ func _write_log(message: String):
 
 
 # Private
-class ActGroup:
-	var owner_act: Act = null
-	var acts: Array = []
-	var next: ActGroup = null
-	var prev: ActGroup = null
-	var _itr := 0
-	var _completed := 0
-
-	static func have_all_performed(group: ActGroup) -> bool:
-		return group.acts.size() <= group._itr && group.acts.size() <= group._completed
-
 var _theater: Theater = null
 var _status := Status.NONE
 var _prev_status := Status.NONE
 var _outcome := Outcome.NONE
 
-var _acts_to_block = null  # Null or Dictionary of Act to BlockType
-var _blocked_by_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-
-var _owner_of_group: ActGroup = null
-var _belongs_to_groups: Dictionary[ActGroup, bool] = {}  # Value is did perform
-var _prologue_groups: Array[ActGroup] = []
-var _epilogue_groups: Dictionary[ActGroup, Outcome] = {}
-
 var _init_name := ""
 var _init_theater: Theater = null
-
 var _has_initialized := false
 var _is_enabled := true
 var _is_retrying := false
+
+var _acts_to_block: Dictionary[Act, BlockType] = {}
+var _blocked_by_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
+
+var _requested_by: Dictionary[Act, bool] = {}  # (Key: head_act, Value: did_complete)
+var _prologue_groups: Dictionary[Act, Array] = {}  # (Key: head_act)
+var _epilogue_groups: Dictionary = {}  # (Key: head_act)
+var _continue_epilogues: Array[Act] = []
+var _epilogue_outcomes: Dictionary[Act, Outcome] = {}
+
+var _has_mod_request := false
+var _has_mod_prologues := false
 
 var _perform_count := 0
 var _tick_count := 0
@@ -362,35 +374,29 @@ var _lifetime_perform_count := 0
 var _lifetime_tick_count := 0
 var _lifetime_physics_tick_count := 0
 
-static func _get_first_key(collection: Dictionary) -> ActGroup:
+static func _build_prologue_chain(of_act: Act) -> bool:
 
-	for key in collection:
-		return key
-
-	return null
-static func _build_act_group_chain(of_act: Act) -> bool:
-
-	# Return if no prologues
-	if(of_act.prologue == null || of_act.prologue.is_null()):
+	# Return if no prologue assigned
+	if(of_act.prologue.is_null()):
 		return true
 
 
-	# Return if null prologue
-	var prologue_seq = of_act.prologue.call(of_act)
-	if(prologue_seq == null):
-		of_act._write_log("Cannot build prologue group chain, prologue returned null!")
+	# Return if null
+	var prologue_out = of_act.prologue.call(of_act)
+	if(prologue_out == null):
+		of_act._write_log("Cannot build prologue chain, prologue returned null!")
 		return false
 
 
 	# Return if any null in prologue
 	var is_empty := true
 	var last_group_index := -1
-	for i in range(prologue_seq.size() - 1, -1, -1):
+	for i in range(prologue_out.size() - 1, -1, -1):
 
 		# Return if any null
-		var p_array = prologue_seq[i]
+		var p_array = prologue_out[i]
 		if(p_array == null || p_array.has(null)):
-			of_act._write_log("Cannot build prologue group chain, List of index " + str(i) + " contains a null!")
+			of_act._write_log("Failed to build prologue chain, List of index " + str(i) + " contains a null!")
 			return false
 
 
@@ -400,140 +406,183 @@ static func _build_act_group_chain(of_act: Act) -> bool:
 			last_group_index = i
 
 
-	# Return if empty list
+	# Return if prologue
 	if(is_empty):
 		return true
 
 
-	# Create self group
-	var self_group := ActGroup.new()
-	self_group.owner_act = of_act
-	of_act._owner_of_group = self_group
-	of_act._belongs_to_groups[self_group] = false
-
-
-	# Create group chain
-	var prev_group := self_group
-	for i in range(prologue_seq.size() - 1, -1, -1):
+	# Create chain
+	var prev_array = null
+	for i in range(prologue_out.size() - 1, -1, -1):
 
 		# Skip empty lists
-		var p_array = prologue_seq[i]
+		var p_array: Array = prologue_out[i]
 		if(p_array.size() == 0):
 			continue
 
 
-		# Create group & link with previous
-		var group := ActGroup.new()
-		group.acts = p_array
-		group.prev = prev_group
-		prev_group.next = group
+		# Link self
+		if(prev_array == null):
+			of_act._prologue_groups[of_act] = p_array
 
 
-		# Iterate prologues
-		for p_act in p_array:
+		# Link prologues
+		var prev_count: int = prev_array.size() if prev_array != null else 0
+		for j in range(prev_count):
+			var prev_act: Act = prev_array[j]
+			if(!prev_act._prologue_groups.has(of_act)):
+				prev_act._prologue_groups[of_act] = p_array
+
+
+		# Link epilogues
+		for j in range(p_array.size()):
 
 			# Return if already past prologuing phase
+			var p_act: Act = p_array[j]
 			if(p_act.is_ongoing() && i != last_group_index):
-				_clear_act_group_chain(self_group)
+				of_act._write_log("Failed to build prologue chain, Prologue " + p_act.get_name() + " in list " + str(i) + " index " + str(j) + " is already past prologuing!")
+				_clear_prologue_chain(of_act)
 				return false
 
 
-			# Add to group if not already added
-			if(!p_act._belongs_to_groups.has(group)):
-				p_act._belongs_to_groups[group] = false
+			# Skip if already added
+			if(p_act._epilogue_groups.has(of_act)):
+				continue
 
 
-		# Save as previous group
-		prev_group = group
+			p_act._epilogue_groups[of_act] = prev_array
+
+
+		# Store previous array
+		prev_array = p_array
+
+
+	# Add self to request
+	of_act._requested_by[of_act] = false
 
 
 	return true
-static func _clear_act_group_chain(group: ActGroup):
+static func _clear_prologue_chain(of_act: Act):
 
-	# Iterate over all group links
-	while(group != null):
-
-		# Clear group from owner act
-		if(group.owner_act != null):
-			group.owner_act._belongs_to_groups.erase(group)
-
-
-		# Clear group from acts
-		for act in group.acts:
-			act._belongs_to_groups.erase(group)
-
-
-		# Move to next group
-		var next_group := group.next
-		group.next = null
-		group.prev = null
-		group = next_group
-static func _perform_act_group(of_act: Act, group: ActGroup):
-
-	# Return if invalid group
-	if(group == null):
+	# Return if no self prologues
+	if(!of_act._prologue_groups.has(of_act)):
 		return
 
 
-	# Save life time count
-	var curr_lifetime_perform_count := of_act._lifetime_perform_count
+	# Remove self from request
+	of_act._requested_by.erase(of_act)
 
 
-	# Perform all acts
-	while(group._itr < group.acts.size()):
-
-		# Get prologue act
-		var act: Act = group.acts[group._itr]
-		group._itr += 1
+	# Store and unlink self
+	var p_array = of_act._prologue_groups[of_act]
+	of_act._prologue_groups.erase(of_act)
 
 
-		# Try entering if already performed
-		var did_fail_perform := false
-		if(!act._belongs_to_groups.has(group) || act._belongs_to_groups[group]):  # Incase duplicate acts in prologue
-			group._completed += 1
-			of_act._continue_prologue(of_act, Outcome.SUCCESS)
+	# Iterate through groups
+	while(p_array != null):
 
-		# Skip if already performing
-		elif(act.is_performing()):
-			act._belongs_to_groups[group] = true
-			act._perform_prologues()
+		# Iterate through prologues of groups
+		var next_array = null
+		for p_act: Act in p_array:
 
-		# Perform prologue
-		else:
-			act._belongs_to_groups[group] = true
-			did_fail_perform = !act._perform_impl()
+			# Get next group
+			if(next_array == null && p_act._prologue_groups.has(of_act)):
+				next_array = p_act._prologue_groups[of_act]
 
 
-		# Guard
-		if(of_act._status != Status.PROLOGUING || curr_lifetime_perform_count != of_act._lifetime_perform_count): return
+			# Unlink prologue, epilogue & request
+			p_act._prologue_groups.erase(of_act)
+			p_act._epilogue_groups.erase(of_act)
+			p_act._requested_by.erase(of_act)
+
+			p_act._has_mod_prologues = true
+			p_act._has_mod_request = true
 
 
-		# Fail main act if prologue failed
-		if(did_fail_perform):
-			of_act._redirect(Status.CONCLUDING, Outcome.FAILURE)
+		# Move onto next
+		p_array = next_array
+static func _are_prologues_completed(of_act: Act) -> bool:
+
+	# Iterate over all prologues of requested
+	for head_act in of_act._requested_by:
+
+		# Skip if no prologues for head
+		if(!of_act._prologue_groups.has(head_act)):
+			continue
+
+
+		# Return false if any not completed
+		var prologues: Array = of_act._prologue_groups[head_act]
+		for p_act: Act in prologues:
+			if(!p_act._requested_by.has(head_act) || !p_act._requested_by[head_act]):
+				return false
+
+
+	return true
+static func _finish_prologues(of_act: Act, self_only: bool = false):
+
+	# Return if no self prologues
+	if(self_only && !of_act._prologue_groups.has(of_act)):
+		return
+
+
+	# Reset mod flag
+	of_act._has_mod_prologues = false
+
+
+	# Iterate prologues
+	var p_outcome := Outcome.INTERRUPTED if of_act._outcome == Outcome.RETRY else of_act._outcome
+	for head_act in of_act._prologue_groups:
+
+		# Skip if self only
+		if(self_only && head_act != of_act):
+			continue
+
+
+		# Finish prologues of requested
+		var prologues: Array = of_act._prologue_groups[head_act]
+		for p_act: Act in prologues:
+
+			# Skip if not requested or has already completed request
+			if(!p_act._requested_by.has(head_act) || p_act._requested_by[head_act]):
+				continue
+
+			p_act._finish(p_outcome)
+
+
+		# Restart if prologues modified
+		if(of_act._has_mod_prologues):
+			_finish_prologues(of_act, self_only)
 			return
-static func _finish_act_group(group: ActGroup, outcome: Outcome):
+static func _shift_epilogues(of_act: Act):
 
-	# Return if invalid group
-	if(group == null):
-		return
+	for head_act in of_act._requested_by:
 
-
-	# Finish all acts in group
-	for act in group.acts:
-		if(act != null):
-			act._finish(outcome)
-static func _continue_act_group(of_act: Act, group: ActGroup, outcome: Outcome):
-
-	# Incase no acts in group
-	if(group.acts.is_empty()):
-		group.owner_act._continue_prologue(of_act, outcome)
-		return
+		# Skip if already completed
+		var did_complete: bool = of_act._requested_by[head_act]
+		if(did_complete):
+			continue
 
 
-	# Continue all acts
-	for act in group.acts:
-		act._continue_prologue(of_act, outcome)
+		# Add head itself
+		var e_array = of_act._epilogue_groups[head_act]
+		if(e_array == null):
+			if(of_act._epilogue_outcomes.has(head_act)):
+				continue
+
+			of_act._continue_epilogues.append(head_act)
+			of_act._epilogue_outcomes[head_act] = of_act._outcome
+
+			continue
+
+
+		# Add epilogues
+		for e_act: Act in e_array:
+			if(of_act._epilogue_outcomes.has(e_act)):
+				continue
+
+			of_act._continue_epilogues.append(e_act)
+			of_act._epilogue_outcomes[e_act] = of_act._outcome
 
 func _set_status(new_status: Status):
 
@@ -589,7 +638,7 @@ func _can_perform_impl(new_is_retrying: bool = false) -> bool:
 
 
 	# Return if any external condition is false
-	if(condition != null && !condition.is_null() && !condition.call(self)):
+	if(!condition.is_null() && !condition.call(self)):
 		return false
 
 
@@ -641,7 +690,7 @@ func _prologue_impl():
 
 
 	# Create chain
-	if(!_build_act_group_chain(self)):
+	if(!_build_prologue_chain(self)):
 		_redirect(Status.CONCLUDING, Outcome.FAILURE)
 		return
 	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
@@ -652,9 +701,9 @@ func _prologue_impl():
 	if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
 
 
-	# Skip if no prologues
-	if(_belongs_to_groups.size() == 0):
-		_redirect(Status.ENTERING)  # Intentional to skip pre prologue signal
+	# Skip if no act requested prologues
+	if(_requested_by.is_empty()):
+		_redirect(Status.ENTERING)  # Intentionally before pre prologue signal
 		return
 
 
@@ -672,24 +721,55 @@ func _perform_prologues():
 		return
 
 
-	# Get all prologue groups
-	for key in _belongs_to_groups:
-		var p_group: ActGroup = key.next
-		if(p_group != null):
-			_prologue_groups.append(p_group)
-
-
-	# Perform all prologue groups
+	# Save life time count & Reset modified request
 	var curr_lifetime_perform_count := _lifetime_perform_count
-	while(!_prologue_groups.is_empty()):
-
-		# Get prologue group
-		var p_group: ActGroup = _prologue_groups.pop_back()
+	_has_mod_request = false
+	_has_mod_prologues = false
 
 
-		# Perform all in prologue group
-		_perform_act_group(self, p_group)
-		if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return  # Guard
+	# Iterate all head acts
+	for head_act in _requested_by:
+
+		# Skip if no prologues
+		if(!_prologue_groups.has(head_act)):
+			continue
+
+
+		# Iterate all prologue acts of head
+		var prologues: Array = _prologue_groups[head_act]
+		for p_act: Act in prologues:
+			var did_perform := true
+			if(p_act._requested_by.has(head_act)):  # Skip if already performed
+				pass
+			elif(p_act.is_performing()):  # Cascade if already performing
+				p_act._requested_by[head_act] = false
+				p_act._perform_prologues()
+				p_act._has_mod_request = true
+			else:  # Perform
+				p_act._has_mod_request = true
+				p_act._requested_by[head_act] = false
+				did_perform = p_act._perform_impl()
+
+
+			# Guard
+			if(_status != Status.PROLOGUING || curr_lifetime_perform_count != _lifetime_perform_count): return
+
+
+			# Fail if prologue could not perform
+			if(!did_perform):
+				_redirect(Status.CONCLUDING, Outcome.FAILURE)
+				return
+
+
+			# Break if prologue modified
+			if(_has_mod_prologues):
+				_perform_prologues()
+				return
+
+
+			# Break if request modified
+			if(_has_mod_request):
+				return
 
 
 	# Try entering
@@ -718,11 +798,9 @@ func _continue_prologue(p_act: Act, p_outcome: Outcome):
 		return
 
 
-	# Wait for all prologue groups to complete
-	for key in _belongs_to_groups:
-		var p_group: ActGroup = key.next
-		if(p_group != null && !ActGroup.have_all_performed(p_group)):
-			return
+	# Wait for all prologues to complete
+	if(!_are_prologues_completed(self)):
+		return
 
 
 	# Broadcast post prologue
@@ -865,34 +943,12 @@ func _exit_impl():
 	_redirect(Status.CONCLUDING)
 func _concluding_impl():
 
-	# Clear prologue groups
-	_prologue_groups.clear()
-
-
-	# Finish prologues
-	var p_outcome: Outcome = Outcome.INTERRUPTED if _outcome == Outcome.RETRY else _outcome
-	if(_outcome == Outcome.RETRY):
-		if(_owner_of_group != null):
-			_finish_act_group(_owner_of_group.next, p_outcome)
-	else:
-
-		# Reuse prologue groups
-		for key in _belongs_to_groups:
-			_prologue_groups.append(key.next)
-
-
-		# Finish all prologues
-		for p_group in _prologue_groups:
-			_finish_act_group(p_group, p_outcome)
-
-
-		# Reclear
-		_prologue_groups.clear()
+	# Finish self prologues
+	_finish_prologues(self, true)
 
 
 	# Clear chain this act created
-	_clear_act_group_chain(_owner_of_group)
-	_owner_of_group = null
+	_clear_prologue_chain(self)
 
 
 	# Unblock all other acts
@@ -911,19 +967,18 @@ func _concluding_impl():
 		_outcome = Outcome.FAILURE
 
 
-	# Add epilogues
-	for key in _belongs_to_groups:
-		var e_group: ActGroup = key.prev
-		if(e_group != null):
-			_epilogue_groups[e_group] = _outcome
+	# Finish all other prologues
+	_finish_prologues(self)
 
 
-	# Increment group completed
-	for e_group in _epilogue_groups:
-		var group: ActGroup = e_group.next
-		if(_belongs_to_groups.has(group) && _belongs_to_groups[group]):
-			group._completed += 1
-			_belongs_to_groups.erase(group)
+	# Shift all epilogues
+	_shift_epilogues(self)
+
+
+	# Mark requests as completed
+	for head in _epilogue_groups:
+		if(_requested_by.has(head)):
+			_requested_by[head] = true
 
 
 	# Redirect to None
@@ -969,11 +1024,13 @@ func _redirect(new_status: Status, new_outcome: Outcome = Outcome.PENDING):
 
 
 		# Continue all epilogues
-		while(!_epilogue_groups.is_empty()):
-			var e_group := _get_first_key(_epilogue_groups)
-			var e_outcome: Outcome = _epilogue_groups[e_group]
-			_epilogue_groups.erase(e_group)
-			_continue_act_group(self, e_group, e_outcome)
+		while(!_continue_epilogues.is_empty()):
+			var last_index := _continue_epilogues.size() - 1
+			var e_act := _continue_epilogues[last_index]
+			var e_outcome := _epilogue_outcomes[e_act]
+			_continue_epilogues.remove_at(last_index)
+			_epilogue_outcomes.erase(e_act)
+			e_act._continue_prologue(self, e_outcome)
 
 
 
@@ -983,7 +1040,7 @@ func _redirect(new_status: Status, new_outcome: Outcome = Outcome.PENDING):
 
 
 		# Assign new name
-		if(!_init_name.is_empty()):
+		if(_init_name != ""):
 			_name = _init_name
 
 
@@ -1031,18 +1088,21 @@ func _redirect(new_status: Status, new_outcome: Outcome = Outcome.PENDING):
 
 
 		# Reset all
-		_name = ""
 		condition = Callable()
 		prologue = Callable()
 		block = Callable()
+		_name = ""
 		_theater = null
 		_outcome = Outcome.NONE
-		_acts_to_block = null
-		_belongs_to_groups.clear()
-		_prologue_groups.clear()
-		_epilogue_groups.clear()
+
 		_has_initialized = false
 		_is_retrying = false
+
+		_acts_to_block.clear()
+
+		_has_mod_request = false
+		_has_mod_prologues = false
+
 		_perform_count = 0
 		_tick_count = 0
 		_physics_tick_count = 0

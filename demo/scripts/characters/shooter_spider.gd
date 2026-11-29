@@ -229,7 +229,7 @@ func _ready() -> void:
 	damage_act.on_pre_enter.connect(func (_act):
 		damage_act.to_animate = is_on_floor() # Do not animate damage when in air
 	)
-	damage_act.block = func(act:Act): return { live_act : Act.BlockType.PERSISTENT }
+	damage_act.block = func(_act:Act): return { live_act : Act.BlockType.PERSISTENT }
 	damage_act.init("Damage Act", theater)
 func _exit_tree():
 

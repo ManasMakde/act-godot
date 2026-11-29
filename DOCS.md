@@ -18,7 +18,7 @@
 | \(act: Act,<br> will_perform: bool\) | [on_post_perform_req](#on_post_perform_req) |
 | \(act: Act\) | [on_perform_start](#on_perform_start_act) |
 | \(act: Act\) | [on_pre_prologue](#on_pre_prologue) |
-| \(act: Act,<br> p_act: Act,<br> [p_outcome](#outcome): Outcome\) | [on_prologue_complete](#on_prologue_complete) |
+| \(act: Act,<br> p_act: Act,<br> p_outcome: [Outcome](#outcome)\) | [on_prologue_complete](#on_prologue_complete) |
 | \(act: Act\) | [on_post_prologue](#on_post_prologue) |
 | \(act: Act\) | [on_pre_enter](#on_pre_enter) |
 | \(act: Act\) | [on_post_enter](#on_post_enter) |
@@ -32,7 +32,7 @@
 | \(act: Act\) | [on_pre_cleanup](#on_pre_cleanup) |
 | \(act: Act\) | [on_post_cleanup](#on_post_cleanup) |
 | \(act: Act,<br> new_is_enabled: bool\) | [on_enable_changed](#on_enable_changed) |
-| \(act: Act,<br> blocking_act: Act,<br> [block_type](#blocktype): BlockType,<br>did_block: bool\) | [on_block_changed](#on_block_changed) |
+| \(act: Act,<br> blocking_act: Act,<br> block_type: [BlockType](#blocktype),<br>did_block: bool\) | [on_block_changed](#on_block_changed) |
 
 
 | Access | Type | Properties |
@@ -320,13 +320,14 @@ Emitted whenever the act has been blocked/unblocked.
 
 
 ### <a id="prologue"></a> var prologue: Callable
-`Default: func(act: Act) -> Array[Array]: return []`  
+`Default: Callable()`  
+`Signature: func(act: Act) -> Array[Array]: return []`  
 
 If assigned, Then all acts returned by this function will be performed before this main act.  
  
 The return value of the function is a nested array.  
 The outer array are all the act groups to be performed in sequence.   
-The inner array are act groups which will all be performed in parallel.  
+The inner array are acts which will all be performed in parallel.  
 If `null` is anywhere in the return value then the main act will fail.  
 If `prologue` itself is not assigned then prologuing is skipped.  
 If any of the prologue acts fail or are interrupted, then the main act itself will also fail or be interrupted.   
@@ -349,8 +350,7 @@ Then finally `main` will enter.
 Example 2:  
 ```gdscript
 my_main_act.prologue = func(act: Act) -> Array[Array]:
-	return null
-	# or return [null]
+	return [null]
 	# or return [[null]]
 	# or return [[my_act_a1, null]]
 ```
@@ -372,7 +372,8 @@ In this case `main` will directly continue to enter.
 
 
 ### <a id="block"></a> var block: Callable
-`Default: func(act: Act) -> Dictionary[Act, BlockType]`
+`Default: Callable()`  
+`Signature: func(act: Act) -> Dictionary[Act, BlockType]`  
 
 If assigned, Then all acts returned by this function will be blocked by this act when it starts performing.  
 ```gdscript
@@ -388,7 +389,8 @@ func _ready():
 
 
 ### <a id="condition"></a> var condition: Callable
-`Default: func(act: Act) -> bool`  
+`Default: Callable()`  
+`Signature: func(act: Act) -> bool`  
 
 Used when overriding [`_can_perform()`](#_can_perform) isn't sufficient and an additional external condition is required.  
 ```gdscript
@@ -451,7 +453,7 @@ This method is used to initialize the act. Generally this will be called in [`No
 ```gdscript
 func _ready():
 	theater = get_node("Theater")
-	my_act.on_post_enter.connect(func(act: Act):
+	my_act.on_pre_enter.connect(func(act: Act):
 		print("Before Entering")
 	)
 	my_act.prologue = func(act: Act) -> Array[Array]:
@@ -509,7 +511,7 @@ Won't do anything if the act was not performing.
 
 
 ### <a id="perform_deferred"></a> func perform_deferred(tick_flag := TickFlags.PHYSICS_TICK)
-> **Note:** Requires a `Theater` to be assigned.
+> **Note:** Requires a `Theater` to be assigned & enabled.
 
 This will delay off the [`perform()`](#perform) until the next tick. Useful to avoid infinite recursion when trying to reperform an act.
 
@@ -518,7 +520,7 @@ This will delay off the [`perform()`](#perform) until the next tick. Useful to a
 
 
 ### <a id="retry_deferred"></a> func retry_deferred(tick_flag := TickFlags.PHYSICS_TICK)
-> **Note:** Requires a `Theater` to be assigned.
+> **Note:** Requires a `Theater` to be assigned & enabled.
 
 This will delay off the [`retry()`](#retry) until the next tick.
 
@@ -527,7 +529,7 @@ This will delay off the [`retry()`](#retry) until the next tick.
 
 
 ### <a id="abort_deferred"></a> func abort_deferred(tick_flag := TickFlags.PHYSICS_TICK)
-> **Note:** Requires a `Theater` to be assigned.
+> **Note:** Requires a `Theater` to be assigned & enabled.
 
 This will delay off the [`abort()`](#abort) until the next tick.
 
@@ -673,7 +675,7 @@ Returns all the acts currently blocking this act. (Treat as a set)
 
 
 ### <a id="get_acts_to_block"></a> func get_acts_to_block() -> Dictionary[Act, [BlockType](#blocktype)]
-Returns all the acts this act is currently blocking along with their [BlockType](#blocktype). Returns `null` if none.  
+Returns all the acts this act is currently blocking along with their [BlockType](#blocktype).  
 
 
 ---
@@ -701,7 +703,7 @@ Returns how many times [`_physics_tick()`](#_physics_tick) has been invoked sinc
 
 
 ### <a id="get_lifetime_perform_count"></a> func get_lifetime_perform_count() -> int
-Returns how many times the act has performed since its existance. Never resets.
+Returns how many times the act has performed since its existence. Never resets.
 
 
 ---
@@ -722,9 +724,7 @@ Returns how many times [`_physics_tick()`](#_physics_tick) has been invoked sinc
 
 
 ### <a id="get_theater"></a> func get_theater() -> Theater
-> **Note:** Requires a `Theater` to be assigned.
-
-Returns the `Theater` the act belongs to. returns null if theater not assigned.
+Returns the `Theater` the act belongs to, returns null if theater not assigned.
 
 
 ---
@@ -835,7 +835,7 @@ Return `Outcome.RETRY` if you want the act to perform again without continuing w
 
 ### <a id="_tick"></a> func _tick() -> [Outcome](#outcome)
 > **Note:** This method is only meant to be overridden never invoked, Except when using `super._tick()`.  
-> Also requires a `Theater` to be assigned.
+> Also Requires a `Theater` to be assigned & enabled.
 
 This method is meant to be overridden and should contain the visual frame ticking logic of the act.  
 Look into [`_enter()`](#_enter) to understand how the return value works.
@@ -846,7 +846,7 @@ Look into [`_enter()`](#_enter) to understand how the return value works.
 
 ### <a id="_physics_tick"></a> func _physics_tick() -> [Outcome](#outcome)
 > **Note:** This method is only meant to be overridden never invoked, Except when using `super._physics_tick()`.  
-> Also requires a `Theater` to be assigned.
+> Also Requires a `Theater` to be assigned & enabled.
 
 This method is meant to be overridden and should contain the physics frame ticking logic of the act.  
 Look into [`_enter()`](#_enter) to understand how the return value works.
@@ -1059,4 +1059,4 @@ Returns all the acts assigned to the theater. (Treat as a set)
 [Godot-Ready]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-ready
 [Godot-Process]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-process
 [Godot-PhysicsProcess]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-physics-process
-[Godot-ExitTree]: http://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-exit-tree
+[Godot-ExitTree]: https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-private-method-exit-tree

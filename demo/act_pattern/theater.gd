@@ -34,14 +34,15 @@ signal on_act_status_change(theater: Theater, act: Act)
 # Public Methods
 func perform_all():
 
-	# Copy over all acts
-	_perform_acts.merge(_all_acts)
+	# Copy all acts
+	_copy_dict_to_list(_all_acts, _perform_acts)
 
 
 	# Perform all acts
 	while(!_perform_acts.is_empty()):
-		var act := _get_first(_perform_acts)
-		_perform_acts.erase(act)
+		var last_index := _perform_acts.size() - 1
+		var act := _perform_acts[last_index]
+		_perform_acts.remove_at(last_index)
 		act.perform()
 
 
@@ -49,14 +50,15 @@ func perform_all():
 	_perform_acts.clear()
 func retry_all():
 
-	# Copy over all acts
-	_retry_acts.merge(_all_acts)
+	# Copy all acts
+	_copy_dict_to_list(_all_acts, _retry_acts)
 
 
 	# Retry all acts
 	while(!_retry_acts.is_empty()):
-		var act := _get_first(_retry_acts)
-		_retry_acts.erase(act)
+		var last_index := _retry_acts.size() - 1
+		var act := _retry_acts[last_index]
+		_retry_acts.remove_at(last_index)
 		act.retry()
 
 
@@ -64,14 +66,15 @@ func retry_all():
 	_retry_acts.clear()
 func abort_all():
 
-	# Copy over all acts
-	_abort_acts.merge(_all_acts)
+	# Copy all acts
+	_copy_dict_to_list(_all_acts, _abort_acts)
 
 
 	# Abort all acts
 	while(!_abort_acts.is_empty()):
-		var act := _get_first(_abort_acts)
-		_abort_acts.erase(act)
+		var last_index := _abort_acts.size() - 1
+		var act := _abort_acts[last_index]
+		_abort_acts.remove_at(last_index)
 		act.abort()
 
 
@@ -108,17 +111,17 @@ func set_enabled(new_enabled: bool):
 func has_act(act: Act) -> bool:
 	return _all_acts.has(act)
 func is_enabled() -> bool:
-	return _is_enabled && is_inside_tree()
+	return _is_enabled
 func are_any_performing() -> bool:
 	return !_performing_acts.is_empty()
 func get_all_performing_acts() -> Dictionary[Act, bool]:
-	return _performing_acts
+	return _performing_acts.duplicate()
 func get_all_acts() -> Dictionary[Act, bool]:
-	return _all_acts
+	return _all_acts.duplicate()
 
 
 # Private Enums
-enum Operation {
+enum _Operation {
 	PERFORM,
 	RETRY,
 	ABORT
@@ -129,19 +132,19 @@ enum Operation {
 var _all_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
 var _performing_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
 
-var _perform_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _retry_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
-var _abort_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
+var _perform_acts: Array[Act] = []
+var _retry_acts: Array[Act] = []
+var _abort_acts: Array[Act] = []
 
 var _perform_defer_acts: Dictionary[Act, Act.TickFlags] = {}
 var _retry_defer_acts: Dictionary[Act, Act.TickFlags] = {}
 var _abort_defer_acts: Dictionary[Act, Act.TickFlags] = {}
 var _tick_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
 
-var _performing_defer_acts: Dictionary[Act, Act.TickFlags] = {}
-var _retrying_defer_acts: Dictionary[Act, Act.TickFlags] = {}
-var _aborting_defer_acts: Dictionary[Act, Act.TickFlags] = {}
-var _ticking_acts: Dictionary[Act, bool] = {}  # (Treat as HashSet)
+var _performing_defer_acts: Array[Act] = []
+var _retrying_defer_acts: Array[Act] = []
+var _aborting_defer_acts: Array[Act] = []
+var _ticking_acts: Array[Act] = []
 
 var _is_enabled := true
 
@@ -152,7 +155,6 @@ func _add_act(new_act: Act):
 	# Return if null act
 	if(new_act == null):
 		return
-
 
 	_all_acts[new_act] = true
 func _remove_act(old_act: Act):
@@ -173,7 +175,6 @@ func _remove_act(old_act: Act):
 	_abort_acts.erase(old_act)
 	_all_acts.erase(old_act)
 func _act_status_change(act: Act):
-
 	if(act.is_performing()):
 		_performing_acts[act] = true
 	else:
@@ -187,7 +188,6 @@ func _perform_deferred(act: Act, flag: Act.TickFlags):
 		return
 
 	_perform_defer_acts[act] = flag
-	_performing_defer_acts.erase(act)
 func _retry_deferred(act: Act, flag: Act.TickFlags):
 
 	# Return if invalid act or Invalid flag or Reassigning
@@ -195,7 +195,6 @@ func _retry_deferred(act: Act, flag: Act.TickFlags):
 		return
 
 	_retry_defer_acts[act] = flag
-	_retrying_defer_acts.erase(act)
 func _abort_deferred(act: Act, flag: Act.TickFlags):
 
 	# Return if invalid act or Invalid flag or Reassigning
@@ -203,28 +202,21 @@ func _abort_deferred(act: Act, flag: Act.TickFlags):
 		return
 
 	_abort_defer_acts[act] = flag
-	_aborting_defer_acts.erase(act)
 func _cancel_perform_deferred(act: Act):
-
 	if(act == null):
 		return
 
 	_perform_defer_acts.erase(act)
-	_performing_defer_acts.erase(act)
 func _cancel_retry_deferred(act: Act):
-
 	if(act == null):
 		return
 
 	_retry_defer_acts.erase(act)
-	_retrying_defer_acts.erase(act)
 func _cancel_abort_deferred(act: Act):
-
 	if(act == null):
 		return
 
 	_abort_defer_acts.erase(act)
-	_aborting_defer_acts.erase(act)
 func _cancel_all_perform_deferred():
 	_perform_defer_acts.clear()
 	_performing_defer_acts.clear()
@@ -235,43 +227,54 @@ func _cancel_all_abort_deferred():
 	_abort_defer_acts.clear()
 	_aborting_defer_acts.clear()
 func _stage_tick(act: Act):
+
 	if(act == null || act.get_status() != Act.Status.TICKING):
 		return
 
 	_tick_acts[act] = true
 func _unstage_tick(act: Act):
+
 	if(act == null):
 		return
 
 	_tick_acts.erase(act)
-	_ticking_acts.erase(act)
 
 
 # Private Static Methods
 static func _write_log(message: String):
 	push_warning(message)
-static func _get_first(collection: Dictionary) -> Act:
-	for key in collection:
-		return key
+static func _copy_dict_to_list(from: Dictionary, to: Array[Act]):
 
-	return null
-static func _tick_staged_acts(acts: Dictionary[Act, bool], ticking_acts: Dictionary[Act, bool], flag: Act.TickFlags):
+	to.clear()
+
+	for act in from:
+		to.append(act)
+static func _tick_staged_acts(acts: Dictionary[Act, bool], ticking_acts: Array[Act], flag: Act.TickFlags):
+
+	# Copy all acts
+	_copy_dict_to_list(acts, ticking_acts)
+
 
 	# Return if no acts to tick
 	if(ticking_acts.is_empty()):
 		return
 
 
-	# Iterate and invoke ticks
+	# Iterate and invoke operations
 	while(!ticking_acts.is_empty()):
 
 		# Get act
-		var act := _get_first(ticking_acts)
-		ticking_acts.erase(act)
-		acts[act] = true
+		var last_index := ticking_acts.size() - 1
+		var act := ticking_acts[last_index]
+		ticking_acts.remove_at(last_index)
 
 
-		# Continue if cannot tick
+		# Skip if no longer staged
+		if(!acts.has(act)):
+			continue
+
+
+		# Skip if cannot tick
 		if(!act.can_tick(flag)):
 			continue
 
@@ -281,7 +284,11 @@ static func _tick_staged_acts(acts: Dictionary[Act, bool], ticking_acts: Diction
 			act._tick_impl()
 		elif((flag & Act.TickFlags.PHYSICS_TICK) != 0):
 			act._physics_tick_impl()
-static func _invoke_on_acts(acts: Dictionary[Act, Act.TickFlags], invoking_acts: Dictionary[Act, Act.TickFlags], operation: Operation, flag: Act.TickFlags):
+static func _invoke_on_acts(acts: Dictionary[Act, Act.TickFlags], invoking_acts: Array[Act], operation: _Operation, flag: Act.TickFlags):
+
+	# Copy all acts
+	_copy_dict_to_list(acts, invoking_acts)
+
 
 	# Return if no acts to operate
 	if(invoking_acts.is_empty()):
@@ -292,96 +299,48 @@ static func _invoke_on_acts(acts: Dictionary[Act, Act.TickFlags], invoking_acts:
 	while(!invoking_acts.is_empty()):
 
 		# Get act
-		var act := _get_first(invoking_acts)
-		var act_flag: Act.TickFlags = invoking_acts[act]
-		invoking_acts.erase(act)
+		var last_index := invoking_acts.size() - 1
+		var act := invoking_acts[last_index]
+		invoking_acts.remove_at(last_index)
 
 
-		# Continue if not to invoke
-		if((act_flag & flag) == 0):
-			acts[act] = act_flag
+		# Skip if no longer staged
+		if(!acts.has(act)):
 			continue
 
 
+		# Skip if not to invoke
+		var act_flag := acts[act]
+		if((act_flag & flag) == 0):
+			continue
+
+
+		# Remove from acts
+		acts.erase(act)  # Intentionally before invoke to avoid tick type re-defer being lost
+
+
 		# Invoke operation
-		if(operation == Operation.PERFORM):
+		if(operation == _Operation.PERFORM):
 			act.perform()
-		elif(operation == Operation.RETRY):
+		elif(operation == _Operation.RETRY):
 			act.retry()
-		elif(operation == Operation.ABORT):
+		elif(operation == _Operation.ABORT):
 			act.abort()
 
 
 # Private Override Methods
 func _process(_delta: float):
-
-	# Tick all acts
-	var tick_temp := _tick_acts  # Reference swap so no act can be readded
-	_tick_acts = _ticking_acts
-	_ticking_acts = tick_temp
 	_tick_staged_acts(_tick_acts, _ticking_acts, Act.TickFlags.TICK)
-
-
-	# Perform deferred
-	var perform_temp := _perform_defer_acts  # Reference swap so no act can be readded
-	_perform_defer_acts = _performing_defer_acts
-	_performing_defer_acts = perform_temp
-	_invoke_on_acts(_perform_defer_acts, _performing_defer_acts, Operation.PERFORM, Act.TickFlags.TICK)
-
-
-	# Retry deferred
-	var retry_temp := _retry_defer_acts  # Reference swap so no act can be readded
-	_retry_defer_acts = _retrying_defer_acts
-	_retrying_defer_acts = retry_temp
-	_invoke_on_acts(_retry_defer_acts, _retrying_defer_acts, Operation.RETRY, Act.TickFlags.TICK)
-
-
-	# Abort deferred
-	var abort_temp := _abort_defer_acts  # Reference swap so no act can be readded
-	_abort_defer_acts = _aborting_defer_acts
-	_aborting_defer_acts = abort_temp
-	_invoke_on_acts(_abort_defer_acts, _aborting_defer_acts, Operation.ABORT, Act.TickFlags.TICK)
+	_invoke_on_acts(_perform_defer_acts, _performing_defer_acts, _Operation.PERFORM, Act.TickFlags.TICK)
+	_invoke_on_acts(_retry_defer_acts, _retrying_defer_acts, _Operation.RETRY, Act.TickFlags.TICK)
+	_invoke_on_acts(_abort_defer_acts, _aborting_defer_acts, _Operation.ABORT, Act.TickFlags.TICK)
 func _physics_process(_delta: float):
-
-	# Physics tick all acts
-	var tick_temp := _tick_acts  # Reference swap so no act can be readded
-	_tick_acts = _ticking_acts
-	_ticking_acts = tick_temp
 	_tick_staged_acts(_tick_acts, _ticking_acts, Act.TickFlags.PHYSICS_TICK)
-
-
-	# Perform deferred
-	var perform_temp := _perform_defer_acts  # Reference swap so no act can be readded
-	_perform_defer_acts = _performing_defer_acts
-	_performing_defer_acts = perform_temp
-	_invoke_on_acts(_perform_defer_acts, _performing_defer_acts, Operation.PERFORM, Act.TickFlags.PHYSICS_TICK)
-
-
-	# Retry deferred
-	var retry_temp := _retry_defer_acts  # Reference swap so no act can be readded
-	_retry_defer_acts = _retrying_defer_acts
-	_retrying_defer_acts = retry_temp
-	_invoke_on_acts(_retry_defer_acts, _retrying_defer_acts, Operation.RETRY, Act.TickFlags.PHYSICS_TICK)
-
-
-	# Abort deferred
-	var abort_temp := _abort_defer_acts  # Reference swap so no act can be readded
-	_abort_defer_acts = _aborting_defer_acts
-	_aborting_defer_acts = abort_temp
-	_invoke_on_acts(_abort_defer_acts, _aborting_defer_acts, Operation.ABORT, Act.TickFlags.PHYSICS_TICK)
-func _enter_tree():
-	if(_is_enabled):
-		on_enable_changed.emit(self, is_enabled())
+	_invoke_on_acts(_perform_defer_acts, _performing_defer_acts, _Operation.PERFORM, Act.TickFlags.PHYSICS_TICK)
+	_invoke_on_acts(_retry_defer_acts, _retrying_defer_acts, _Operation.RETRY, Act.TickFlags.PHYSICS_TICK)
+	_invoke_on_acts(_abort_defer_acts, _aborting_defer_acts, _Operation.ABORT, Act.TickFlags.PHYSICS_TICK)
 func _exit_tree():
 	abort_all()
 	_cancel_all_perform_deferred()
 	_cancel_all_retry_deferred()
 	_cancel_all_abort_deferred()
-	if(_is_enabled):
-		on_enable_changed.emit(self, false)
-func _notification(what: int):
-	if(what == NOTIFICATION_PREDELETE):
-		abort_all()
-		_cancel_all_perform_deferred()
-		_cancel_all_retry_deferred()
-		_cancel_all_abort_deferred()
